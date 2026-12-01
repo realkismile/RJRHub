@@ -1,4 +1,4 @@
-----open source
+---open source
 RunService = game:GetService("RunService")
 HttpService = game:GetService("HttpService")
 Players = game:GetService("Players")
@@ -632,7 +632,7 @@ function LDropdown(opts)
 end
 
 _G.FOVMode = _G.SilentAimFOVMode or "跟随鼠标"
-local WindUI = loadstring(game:HttpGet("https://rjr-loader.top/script/www"))()
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/UI"))()
 local availableThemesCheck = WindUI:GetThemes()
 if not availableThemesCheck[_G.Theme] then
     _G.Theme = "Dark"
@@ -3607,7 +3607,7 @@ do
     end
     task.spawn(function()
         local ok, mod = pcall(function()
-            return loadstring(game:HttpGet("https://rjr-loader.top/script/icon"))()
+            return loadstring(game:HttpGet("https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/icon"))()
         end)
         if ok and type(mod) == "table" and type(mod.Mount) == "function"
             and thumb and thumb.Parent then

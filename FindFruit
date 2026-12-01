@@ -54,7 +54,7 @@ local LocalPlayer = Players.LocalPlayer
 local PlaceId = game.PlaceId
 local JobId = game.JobId
 
-local SCRIPT_URL = "https://rjr-loader.top/script/findfruit"
+local SCRIPT_URL = "https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/FindFruit"
 local DEFAULT_LANGUAGE = "English"
 local DEFAULT_AUTO_EXECUTE = true
 

@@ -1597,7 +1597,7 @@ end
 local HUD = {}
 
 local function SetupHUD()
-local RE_EXECUTE_URL = "https://rjr-loader.top/script/auto_bounty"
+local RE_EXECUTE_URL = "https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/AutoBounty"
 local SCRIPT_START_TICK = tick()
 local RunTimeCarry = tonumber(getgenv and getgenv().AutoBountyRunTime) or 0
 local BountyBase = nil

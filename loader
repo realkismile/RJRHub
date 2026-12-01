@@ -202,7 +202,7 @@ local DISCORD_ICON = DiscordIconAsset()
 do
 	if not RJRBanner then
 		local ok, mod = pcall(function()
-			return loadstring(game:HttpGet("https://rjr-loader.top/script/icon"))()
+			return loadstring(game:HttpGet("https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/icon"))()
 		end)
 		if ok and type(mod) == "table" and type(mod.Mount) == "function" then
 			RJRBanner = mod

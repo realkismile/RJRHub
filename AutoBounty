@@ -101,6 +101,8 @@ local LangMap = {
     ["单服最长停留(秒)"] = "Max Stay Per Server (s)",
     ["本服停留已达 %d 分钟，赏金危险解除后立刻跳服"] = "Server stay reached %d min, hopping as soon as the bounty risk clears",
     ["自动瞬步"] = "Auto Soru",
+    ["重力F传送"] = "Gravity F Teleport",
+    ["果实是重力时，目标超过 150 格就用 F 直接传送过去并立刻取消飞行"] = "With Gravity fruit, uses F to teleport to targets over 150 studs away, then cancels the flight",
     ["自动逃跑"] = "Auto Flee",
     ["逃跑血量阈值(%)"] = "Flee HP threshold (%)",
     ["手持武器类型"] = "Hold Weapon",
@@ -332,6 +334,7 @@ local Settings = {
     AutoKen = true,
     AutoV3 = true,
     AutoSoru = false,
+    GravityTP = true,
     AutoEnablePVP = true,
     AutoFlee = false,
     AutoFleeHP = 30,
@@ -1116,8 +1119,18 @@ function RJR:IsV4()
     local transformed = char and char:FindFirstChild("RaceTransformed")
     return transformed ~= nil and transformed.Value == true
 end
+-- Equipped accessory shows up as an Accessory child of the character with these names.
+RJR.AccessorySpeeds = { PilotHelmet = 320, HunterCapeBlack = 300 }
 function RJR:Speed()
-    return self:IsV4() and 250 or self.TweenSpeed
+    local speed = self:IsV4() and 250 or self.TweenSpeed
+    local char = LocalPlayer.Character
+    if char then
+        for name, accSpeed in pairs(self.AccessorySpeeds) do
+            local acc = char:FindFirstChild(name)
+            if acc and acc:IsA("Accessory") and accSpeed > speed then speed = accSpeed end
+        end
+    end
+    return speed
 end
 function RJR:SnapRange()
     return self:IsV4() and 100 or self.SnapDist
@@ -1256,7 +1269,7 @@ local function ChaseStep()
     Aim.Part = targetRoot
     Aim.Pos = targetRoot.CFrame
 
-    if FleeActive or RJR.VEscapeActive or HopActive() then
+    if FleeActive or RJR.VEscapeActive or RJR.GravityTPActive or HopActive() then
         StopTween()
         NoclipStop()
         return
@@ -1515,43 +1528,62 @@ local function IsMarineBountyRiskUI()
     return false
 end
 
-local function GetCombatStatus()
-    local mainUI = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("Main")
-    local bottomHUD = mainUI and mainUI:FindFirstChild("BottomHUDList")
-    local inCombatUI = bottomHUD and bottomHUD:FindFirstChild("InCombat")
+local GetCombatStatus
+do
+    -- The game's own signal: CommE fires ("InCombat", inCombat, noRisk) and PlayerScripts.Comm
+    -- shows "⚔️In Combat⚔️" (noRisk) or "⚔️In Combat - Bounty/Honor at risk!⚔️".
+    -- Plain combat must not block hopping; only bounty/honor at risk does.
+    local CombatEvent = nil
+    pcall(function()
+        CommE.OnClientEvent:Connect(function(kind, inCombat, noRisk)
+            if kind == "InCombat" then
+                CombatEvent = { InCombat = inCombat == true, Risk = inCombat == true and not noRisk }
+            end
+        end)
+    end)
 
-    if inCombatUI and inCombatUI.Visible then
-        local rawText = ""
-        if inCombatUI:IsA("TextLabel") then
-            rawText = inCombatUI.Text
+    -- Fallback before the first event (script loaded mid-combat): read the label.
+    -- HUD text is translated ("⚔️战斗中 - 荣誉有风险！⚔️" on zh-cn), so use the English source too.
+    local Localizer = nil
+    task.spawn(function()
+        pcall(function() Localizer = require(ReplicatedStorage.Localization.AutoLocalizer) end)
+    end)
+    local RISK_WORDS = { "at risk", "风险", "風險", "リスク", "risco", "riesgo" }
+    local function LabelHasRisk(label)
+        local texts = { label.Text }
+        if Localizer and Localizer.getSource then
+            local ok, src = pcall(Localizer.getSource, label)
+            if ok and type(src) == "string" then texts[2] = src end
+        end
+        -- Both must agree when available, so a stale source can't flag plain combat.
+        local risky = true
+        for _, text in ipairs(texts) do
+            local lower, hit = string.lower(text), false
+            for _, w in ipairs(RISK_WORDS) do
+                if string.find(lower, w, 1, true) then hit = true break end
+            end
+            risky = risky and hit
+        end
+        return risky
+    end
+
+    function GetCombatStatus()
+        local mainUI = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("Main")
+        local bottomHUD = mainUI and mainUI:FindFirstChild("BottomHUDList")
+        local inCombatUI = bottomHUD and bottomHUD:FindFirstChild("InCombat")
+        local inCombat, risk
+        if CombatEvent then
+            inCombat, risk = CombatEvent.InCombat, CombatEvent.Risk
         else
-            local childText = inCombatUI:FindFirstChildWhichIsA("TextLabel", true)
-            if childText then rawText = childText.Text end
+            inCombat = inCombatUI ~= nil and inCombatUI.Visible
+            local label = inCombat and (inCombatUI:IsA("TextLabel") and inCombatUI
+                or inCombatUI:FindFirstChildWhichIsA("TextLabel", true))
+            risk = label and LabelHasRisk(label) or false
         end
-
-        local lowerText = string.lower(rawText)
-        local isBountyRisk = string.find(lowerText, "bounty at risk")
-            or string.find(lowerText, "bounty")
-            or string.find(lowerText, "賞金")
-        local isHonorRisk = string.find(lowerText, "honor at risk")
-            or string.find(lowerText, "honor")
-            or string.find(lowerText, "榮譽")
-            or string.find(lowerText, "军衔")
-            or string.find(lowerText, "軍銜")
-
-        if IsMarineTeam() and (isHonorRisk or IsMarineBountyRiskUI()) then
-            return "BountyAtRisk"
-        end
-        if isBountyRisk or isHonorRisk then
-            return "BountyAtRisk"
-        end
-        return "InCombatNoRisk"
+        if risk then return "BountyAtRisk" end
+        if IsMarineTeam() and IsMarineBountyRiskUI() then return "BountyAtRisk" end
+        return inCombat and "InCombatNoRisk" or "NotInCombat"
     end
-
-    if IsMarineTeam() and IsMarineBountyRiskUI() then
-        return "BountyAtRisk"
-    end
-    return "NotInCombat"
 end
 
 local CombatCache, CombatCacheTime = "NotInCombat", 0
@@ -1966,7 +1998,13 @@ local function BeginHopMatch()
 
         local browser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
         if browser then
-            if not HopActive() or IsBountyAtRisk() or (CurrentTarget and not Stay.Armed) then
+            -- Final gate: never leave while bounty/honor is at risk (fresh read, not the 0.5s cache).
+            if GetCombatStatus() == "BountyAtRisk" then
+                HopPhase = "preparing"
+                HopInterruptedByDanger = true
+                return
+            end
+            if not HopActive() or (CurrentTarget and not Stay.Armed) then
                 return
             end
             HUD.QueueAutoReExecute()
@@ -2375,6 +2413,11 @@ do
 
     local FleeReturnPos = nil
     local FleeStartY = nil
+    -- With Gravity: F-teleport far away, come back once HP is recovered.
+    local FLEE_GRAVITY_POS = CFrame.new(9999999, 99999, 9999999)
+    local FLEE_GRAVITY_MIN_Y = 5000
+    local FleeGravity = false
+    local FleeGravityRetry = 0
 
     local function PlayersWithinRange(range)
         local myHRP = GetHRP(LocalPlayer)
@@ -2398,6 +2441,7 @@ do
         FleeActive = false
         FleeReturnPos = nil
         FleeStartY = nil
+        FleeGravity = false
     end
 
     local function StopFleeFly()
@@ -2425,12 +2469,36 @@ do
             if not hrp then continue end
 
             local hpPercent = (hum.Health / hum.MaxHealth) * 100
+            if FleeGravity then
+                if RJR.GravityTPActive or tick() < FleeGravityRetry then continue end
+                if hpPercent > Settings.AutoFleeHP then
+                    local root = CurrentTargetRoot
+                    local goal = root and root.Parent and (hrp.CFrame.Rotation + root.Position + Vector3.new(0, 3, 0))
+                        or FleeReturnPos
+                    if not goal or RJR.GravityTeleport(RJR:SafeGoal(goal, false)) then
+                        ClearFleeState()
+                    else
+                        FleeGravityRetry = tick() + 1.5
+                    end
+                elseif Vector2.new(hrp.Position.X, hrp.Position.Z).Magnitude < 1e6 or hrp.Position.Y < FLEE_GRAVITY_MIN_Y then
+                    if not RJR.GravityTeleport(FLEE_GRAVITY_POS) then
+                        FleeGravityRetry = tick() + 1.5
+                    end
+                end
+                continue
+            end
             if hpPercent <= Settings.AutoFleeHP then
                 if not FleeActive then
                     FleeActive = true
                     FleeReturnPos = hrp.CFrame
                     FleeStartY = hrp.Position.Y
                     StopTween()
+                end
+                if Settings.GravityTP and RJR.GravityTool and RJR.GravityTool() then
+                    StopFleeFly()
+                    FleeGravity = true
+                    FleeGravityRetry = 0
+                    continue
                 end
                 local climbed = hrp.Position.Y - (FleeStartY or hrp.Position.Y)
                 if climbed < FLEE_ASCEND or PlayersWithinRange(FLEE_PLAYER_RANGE) > 0 then
@@ -2654,6 +2722,7 @@ local function NextSkillTip()
 end
 
 local function AutoSkillStep()
+    if RJR.GravityTPActive then return end
     local root = CurrentTargetRoot
     local myRoot = GetHRP(LocalPlayer)
     if not root or not root.Parent or not myRoot then return end
@@ -2714,6 +2783,113 @@ task.spawn(function()
         end
     end
 end)
+
+do
+    local GRAVITY_TP_MIN = 150
+    local GRAVITY_TP_COOLDOWN = 4
+    local GravityTPLast = 0
+
+    local function FindGravityTool()
+        for _, container in ipairs({ LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack") }) do
+            for _, item in ipairs(container and container:GetChildren() or {}) do
+                if item:IsA("Tool") and item.ToolTip == "Blox Fruit" and item.Name:find("Gravity", 1, true)
+                    and item:FindFirstChild("InFlight") then
+                    return item
+                end
+            end
+        end
+        return nil
+    end
+
+    -- The tool's real skill remote is an unnamed RemoteFunction under Humanoid; there are
+    -- several (one per weapon), so call all of them. Returns a counter of calls still running.
+    local function InvokeBlankRemotes(hum, ...)
+        local args = table.pack(...)
+        local state = { Pending = 0 }
+        for _, remote in ipairs(hum:GetChildren()) do
+            if remote:IsA("RemoteFunction") and remote.Name == "" then
+                state.Pending += 1
+                task.spawn(function()
+                    pcall(function() remote:InvokeServer(table.unpack(args, 1, args.n)) end)
+                    state.Pending -= 1
+                end)
+            end
+        end
+        return state
+    end
+
+    function RJR.GravityTool()
+        local tool = FindGravityTool()
+        local level = tool and tool:FindFirstChild("Level")
+        if tool and (not level or level.Value >= 50) then return tool end
+        return nil
+    end
+
+    -- F with a target CFrame: the server places us there and starts gravity flight.
+    -- The release is ignored until the cast finishes (~1s), so resend it until we drop.
+    -- Returns true when the server moved us (flight started).
+    function RJR.GravityTeleport(goal, aim)
+        local tool, myRoot, hum = RJR.GravityTool(), GetHRP(LocalPlayer), GetHumanoid(LocalPlayer)
+        if RJR.GravityTPActive or not tool or tool.InFlight.Value then return false end
+        if not myRoot or not hum or hum.Health <= 0 or hum.Sit then return false end
+        RJR.GravityTPActive = true
+        LockWeapon("gravity-tp", 5)
+        StopTween()
+        local arrived = false
+        SafeCall(function()
+            if not EquipTool(tool) then return end
+            local cast = InvokeBlankRemotes(hum, "F", true, goal, aim or goal.Position, true)
+            local deadline, settle = tick() + 3, nil
+            while not tool.InFlight.Value and tick() < deadline do
+                if cast.Pending == 0 then
+                    settle = settle or tick() + 0.3
+                    if tick() > settle then break end
+                end
+                task.wait()
+            end
+            arrived = tool.InFlight.Value
+            deadline = tick() + 3
+            while tool.InFlight.Value and tool.Parent and tick() < deadline do
+                InvokeBlankRemotes(hum, "F", myRoot.CFrame)
+                task.wait(0.2)
+            end
+        end)
+        RJR.GravityTPActive = false
+        GravityTPLast = tick()
+        return arrived
+    end
+
+    local function GravityTPStep()
+        if FleeActive or RJR.VEscapeActive or HopActive() then return end
+        if tick() - GravityTPLast < GRAVITY_TP_COOLDOWN or tick() - LastSkillCastTime < 0.5 then return end
+        local targetRoot, myRoot = CurrentTargetRoot, GetHRP(LocalPlayer)
+        if not targetRoot or not targetRoot.Parent or not myRoot then return end
+        if (targetRoot.Position - myRoot.Position).Magnitude <= GRAVITY_TP_MIN then return end
+        local aim = targetRoot.Position
+        if not RJR.GravityTeleport(RJR:SafeGoal(myRoot.CFrame.Rotation + aim + Vector3.new(0, 3, 0), false), aim) then
+            GravityTPLast = tick() - GRAVITY_TP_COOLDOWN + 1.5
+        end
+    end
+
+    -- A late server reply can start the flight after we stopped waiting: cancel it.
+    local function ReleaseStrayFlight()
+        local tool, myRoot, hum = FindGravityTool(), GetHRP(LocalPlayer), GetHumanoid(LocalPlayer)
+        if tool and myRoot and hum and tool.Parent == LocalPlayer.Character and tool.InFlight.Value
+            and tick() - GravityTPLast > 1.5 then
+            InvokeBlankRemotes(hum, "F", myRoot.CFrame)
+        end
+    end
+
+    task.spawn(function()
+        while true do
+            task.wait(0.2)
+            if Settings.GravityTP and Settings.AutoBounty and not RJR.GravityTPActive then
+                SafeCall(ReleaseStrayFlight)
+                SafeCall(GravityTPStep)
+            end
+        end
+    end)
+end
 
 local AttackState = {
     FoundRemote = nil,
@@ -3216,11 +3392,14 @@ local function CreateESP(p)
             bill.AlwaysOnTop = true
             bill.Size = UDim2.new(0, 200, 0, 110)
             bill.StudsOffset = Vector3.new(0, 4.5, 0)
+            -- The game's localizer reruns on every text change; with many players that kills fps.
+            bill.AutoLocalize = false
             bill.Adornee = head
             bill.Parent = head
 
             local info = Instance.new("TextLabel", bill)
             info.Name = "InfoLabel"
+            info.AutoLocalize = false
             info.Size = UDim2.new(1, 0, 0, 80)
             info.BackgroundTransparency = 1
             info.TextStrokeTransparency = 0.1
@@ -3249,27 +3428,29 @@ local function CreateESP(p)
             c2.CornerRadius = UDim.new(1, 0)
         end
         objs.Billboard = bill
+        objs.Info = bill:FindFirstChild("InfoLabel")
+        objs.BarBG = bill:FindFirstChild("HealthBarBG")
+        objs.BarFG = objs.BarBG and objs.BarBG:FindFirstChild("HealthBarFG")
+        objs.Text, objs.TextSize, objs.BarPct, objs.BarShown = nil, nil, nil, nil
     end
 end
 
-local function UpdateESPText(p, bill, hum, hrp, myHRP)
-    local info = bill:FindFirstChild("InfoLabel")
-    local barBG = bill:FindFirstChild("HealthBarBG")
-    local barFG = barBG and barBG:FindFirstChild("HealthBarFG")
+-- Only touch GUI properties when the value actually changed.
+local function UpdateESPText(p, objs, hum, hrp, myHRP)
+    local info, barBG, barFG = objs.Info, objs.BarBG, objs.BarFG
     if info then
-        local display = ""
+        local parts = {}
         if Settings.ESP_ShowName then
-            display = display .. "<b>" .. p.Name .. "</b>\n"
+            parts[#parts + 1] = "<b>" .. p.Name .. "</b>"
         end
         if Settings.ESP_ShowLevel then
-            local lv = GetLevel(p) or "???"
-            display = display .. '<font color="#FFFFFF">Lv. ' .. tostring(lv) .. '</font>\n'
+            parts[#parts + 1] = '<font color="#FFFFFF">Lv. ' .. tostring(GetLevel(p) or "???") .. '</font>'
         end
         if Settings.ESP_ShowPVP then
             if IsPVPEnabled(p) then
-                display = display .. '<font color="#00FF88">' .. T("[ PVP 开启 ]") .. '</font>\n'
+                parts[#parts + 1] = '<font color="#00FF88">' .. T("[ PVP 开启 ]") .. '</font>'
             else
-                display = display .. '<font color="#FF4D4D">' .. T("[ PVP 关闭 ]") .. '</font>\n'
+                parts[#parts + 1] = '<font color="#FF4D4D">' .. T("[ PVP 关闭 ]") .. '</font>'
             end
         end
         local line = ""
@@ -3279,19 +3460,33 @@ local function UpdateESPText(p, bill, hum, hrp, myHRP)
         if Settings.ESP_ShowDistance and myHRP then
             line = line .. '<font color="#FFFFFF">[' .. math.floor((myHRP.Position - hrp.Position).Magnitude) .. 'm]</font>'
         end
-        if line ~= "" then display = display .. line end
-        info.Text = display
-        info.TextSize = Settings.ESP_FontSize
+        if line ~= "" then parts[#parts + 1] = line end
+        local display = table.concat(parts, "\n")
+        if objs.Text ~= display then
+            objs.Text = display
+            info.Text = display
+        end
+        if objs.TextSize ~= Settings.ESP_FontSize then
+            objs.TextSize = Settings.ESP_FontSize
+            info.TextSize = Settings.ESP_FontSize
+        end
     end
     if barBG and barFG then
-        barBG.Visible = Settings.ESP_ShowHealth
-        if Settings.ESP_ShowHealth then
-            local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-            barFG.Size = UDim2.fromScale(pct, 1)
-            if pct > 0.5 then
-                barFG.BackgroundColor3 = Color3.fromRGB(255 * (1 - pct) * 2, 255, 50)
-            else
-                barFG.BackgroundColor3 = Color3.fromRGB(255, 255 * pct * 2, 50)
+        local shown = Settings.ESP_ShowHealth
+        if objs.BarShown ~= shown then
+            objs.BarShown = shown
+            barBG.Visible = shown
+        end
+        if shown then
+            local pct = math.floor(math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1) * 100 + 0.5) / 100
+            if objs.BarPct ~= pct then
+                objs.BarPct = pct
+                barFG.Size = UDim2.fromScale(pct, 1)
+                if pct > 0.5 then
+                    barFG.BackgroundColor3 = Color3.fromRGB(255 * (1 - pct) * 2, 255, 50)
+                else
+                    barFG.BackgroundColor3 = Color3.fromRGB(255, 255 * pct * 2, 50)
+                end
             end
         end
     end
@@ -3299,7 +3494,7 @@ end
 
 task.spawn(function()
     while true do
-        task.wait(0.1)
+        task.wait(0.2)
         if Settings.ESP then
             local myHRP = GetHRP(LocalPlayer)
             for _, p in ipairs(Players:GetPlayers()) do
@@ -3312,9 +3507,9 @@ task.spawn(function()
                         CreateESP(p)
                         local objs = ESPObjects[p]
                         if objs and objs.Billboard then
-                            UpdateESPText(p, objs.Billboard, hum, hrp, myHRP)
+                            UpdateESPText(p, objs, hum, hrp, myHRP)
                         end
-                    else
+                    elseif ESPObjects[p] then
                         RemoveESP(p)
                     end
                 end
@@ -3486,6 +3681,15 @@ UI["AutoSoru"] = Tabs.Attacks:Toggle({
     Value = Settings.AutoSoru,
     Callback = function(v)
         Settings.AutoSoru = v
+    end
+})
+
+UI["GravityTP"] = Tabs.Attacks:Toggle({
+    Title = T("重力F传送"),
+    Desc = T("果实是重力时，目标超过 150 格就用 F 直接传送过去并立刻取消飞行"),
+    Value = Settings.GravityTP,
+    Callback = function(v)
+        Settings.GravityTP = v
     end
 })
 
@@ -3708,6 +3912,7 @@ local SYNC_ITEMS = {
     { "AutoKen", "toggle", function() return Settings.AutoKen end },
     { "AutoV3", "toggle", function() return Settings.AutoV3 end },
     { "AutoSoru", "toggle", function() return Settings.AutoSoru end },
+    { "GravityTP", "toggle", function() return Settings.GravityTP end },
     { "AutoFlee", "toggle", function() return Settings.AutoFlee end },
     { "AutoFleeHP", "value", function() return Settings.AutoFleeHP end },
     { "HoldWeapon", "dropdown", function() return Settings.HoldWeapon end },

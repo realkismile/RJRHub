@@ -975,7 +975,51 @@ local function InstallGameMouseHook()
     return ok
 end
 
-local function InstallAimHooks()
+local SKILL_SEND_INTERVAL = 1 / 30
+local SkillAimScan = setmetatable({}, { __mode = "k" })
+local SkillAimWrapped = setmetatable({}, { __mode = "k" })
+local function ThrottleSkillAim(tool)
+    if type(getgc) ~= "function" then return false end
+    local char = LocalPlayer.Character
+    tool = tool or (char and char:FindFirstChildOfClass("Tool"))
+    if typeof(tool) ~= "Instance" or not tool:IsA("Tool") then return false end
+    local scan = SkillAimScan[tool]
+    if scan and (scan.Done or tick() - scan.Last < 3 or scan.Tries >= 5) then return true end
+    scan = scan or { Tries = 0, Last = 0 }
+    SkillAimScan[tool] = scan
+    scan.Tries += 1
+    scan.Last = tick()
+    local found = 0
+    for _, t in ipairs(getgc(true)) do
+        if type(t) == "table" and rawget(t, "tool") == tool and type(rawget(t, "aim")) == "function" and type(rawget(t, "remotes")) == "table" then
+            found += 1
+            if not SkillAimWrapped[t] then
+                local orig = rawget(t, "aim")
+                local last = setmetatable({}, { __mode = "k" })
+                local wrapped = function(self, ...)
+                    if coroutine.isyieldable() then
+                        local th = coroutine.running()
+                        local prev = last[th]
+                        local now = os.clock()
+                        if prev and now - prev < SKILL_SEND_INTERVAL then
+                            task.wait(SKILL_SEND_INTERVAL - (now - prev))
+                        end
+                        last[th] = os.clock()
+                    end
+                    return orig(self, ...)
+                end
+                SkillAimWrapped[t] = true
+                SkillAimWrapped[wrapped] = true
+                t.aim = wrapped
+            end
+        end
+    end
+    if found > 0 then scan.Done = true end
+    return found > 0
+end
+
+local function InstallAimHooks(tool)
+    SafeCall(ThrottleSkillAim, tool)
     SafeCall(InstallGameMouseHook)
     if SafeCall(InstallMouseModuleHook) then return end
     task.spawn(function()
@@ -2697,7 +2741,7 @@ local function CastSkill(weaponTip, key, tool)
     LockWeapon("skill", hold + 0.12)
     Aim.Part = root
     Aim.Pos = root.CFrame
-    InstallAimHooks()
+    InstallAimHooks(tool)
     local ok = SendSkillKey(key, hold)
     task.delay(0.35, function()
         if SkillCastToken == token then

@@ -1,4 +1,5 @@
 ---open source
+
 RunService = game:GetService("RunService")
 HttpService = game:GetService("HttpService")
 Players = game:GetService("Players")
@@ -107,6 +108,7 @@ local Defaults = {
     SilentAimExcludeSafeZone = false,
     SilentAimMethod         = "鼠标最近的玩家",
     SilentAim360            = false,
+    SilentAimPredict        = false,
 
     ServerRegion            = "Singapore",
     HopPlayerRange          = "1-12",
@@ -437,6 +439,8 @@ local Translations = {
     ["排除安全区"] = "Exclude Safe Zone",
     ["显示锁定红线"] = "Show Lock Line",
     ["360°瞄准"] = "360° Aim",
+    ["自瞄预判"] = "Aim Prediction",
+    ["根据目标移动速度、距离和延迟, 自动瞄准目标前方 (只对技能生效)"] = "Leads moving targets automatically based on speed, distance and ping (skills only)",
     ["开启后「最近的玩家/选择玩家」可锁屏幕外目标, 关闭只锁视野内"] = "On: Nearest/Selected mode can lock off-screen targets. Off: on-screen only",
     ["瞄准部位"] = "Target Part",
     ["静默瞄准方法"] = "Silent Aim Method",
@@ -1718,11 +1722,13 @@ local function createESP(player)
     if not head then return end
     local team, color = getTeamInfo(player)
     local billboard = Instance.new("BillboardGui")
+    billboard.AutoLocalize = false -- 必须关: 否则每次改文字游戏都会去翻译表里查一遍, 非常卡
     billboard.Adornee = head
     billboard.Size = UDim2.new(0,220,0,150)
     billboard.StudsOffset = Vector3.new(0,3,0)
     billboard.AlwaysOnTop = true
     local text = Instance.new("TextLabel")
+    text.AutoLocalize = false
     text.Size = UDim2.new(1,0,1,0)
     text.BackgroundTransparency = 1
     text.TextScaled = false
@@ -4696,6 +4702,72 @@ local function FindTarget()
 end
 GetClosestTargetToMouse = FindTarget
 
+-- 自瞄预判: 用最近 0.2 秒的真实位移算速度 (飞行/传送脚本的玩家 AssemblyLinearVelocity 常为 0, 不可靠)
+local PREDICT_WINDOW = 0.2        -- 采样时长 (秒)
+local PREDICT_BASE = 0.1          -- 固定提前 (秒)
+local PREDICT_PROJECTILE = 800    -- 估计的技能飞行速度 (格/秒)
+local PREDICT_MAX_TIME = 0.6      -- 最多提前多少秒
+local PREDICT_MAX_LEAD = 150      -- 最多提前多少格
+local PREDICT_JUMP = 60           -- 一帧移动超过这么多格视为瞬移, 重新采样
+local predictRoot, predictSamples = nil, {}
+local aimPos, aimPosTarget = nil, nil
+
+local function GetPredictedPosition(target)
+    local pos = target.Position
+    local root = target.Parent and target.Parent:FindFirstChild("HumanoidRootPart") or target
+    local now, rootPos = os.clock(), root.Position
+    local count = #predictSamples
+    if root ~= predictRoot or (count > 0 and (rootPos - predictSamples[count].p).Magnitude > PREDICT_JUMP) then
+        predictRoot = root
+        table.clear(predictSamples)
+    end
+    predictSamples[#predictSamples + 1] = { t = now, p = rootPos }
+    while #predictSamples > 2 and now - predictSamples[1].t > PREDICT_WINDOW do
+        table.remove(predictSamples, 1)
+    end
+    local first = predictSamples[1]
+    local dt = now - first.t
+    if dt < 0.05 then return pos end
+    local velocity = (rootPos - first.p) / dt
+    local speed = velocity.Magnitude
+    if speed < 1 then return pos end
+
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local dist = myRoot and (pos - myRoot.Position).Magnitude or 0
+    local lead = math.min(PREDICT_BASE + LocalPlayer:GetNetworkPing() + dist / PREDICT_PROJECTILE, PREDICT_MAX_TIME)
+    return pos + velocity * math.min(lead, PREDICT_MAX_LEAD / speed)
+end
+
+-- 只有技能用预判: 记住最后按的是技能键还是 M1/R (按住技能键时点 M1 仍算技能)
+local SKILL_KEYS = {
+    [Enum.KeyCode.Z] = true, [Enum.KeyCode.X] = true, [Enum.KeyCode.C] = true,
+    [Enum.KeyCode.V] = true, [Enum.KeyCode.F] = true,
+}
+local lastAction, heldSkills = nil, {}
+UIS.InputBegan:Connect(function(input)
+    if UIS:GetFocusedTextBox() then return end
+    if SKILL_KEYS[input.KeyCode] then
+        heldSkills[input.KeyCode] = true
+        lastAction = "skill"
+    elseif (input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.R)
+        and next(heldSkills) == nil then
+        lastAction = "m1r"
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    heldSkills[input.KeyCode] = nil
+end)
+UIS.WindowFocusReleased:Connect(function()
+    table.clear(heldSkills)
+end)
+
+-- 没开预判, 目标刚切换, 或正在用 M1/R 时, 用目标的实时位置
+local function GetAimPosition(target)
+    if lastAction ~= "m1r" and aimPos and aimPosTarget == target then return aimPos end
+    return target.Position
+end
+
 local MouseModuleInstance = ReplicatedStorage:FindFirstChild("Mouse")
 local MouseModule = nil
 if MouseModuleInstance then
@@ -4710,7 +4782,7 @@ if MouseModule and typeof(MouseModule) == "table" then
         rawset(MouseModule, "Hit", nil); rawset(MouseModule, "Target", nil)
         mmt.__index = function(self, key)
             if key == "Hit" then
-                if skillAimOn and currentSilentAimTarget and IsCurrentSkillEnabled() then return CFrame.new(currentSilentAimTarget.Position) end
+                if skillAimOn and currentSilentAimTarget and IsCurrentSkillEnabled() then return CFrame.new(GetAimPosition(currentSilentAimTarget)) end
                 return realStore.Hit
             elseif key == "Target" then
                 if skillAimOn and currentSilentAimTarget and IsCurrentSkillEnabled() then return currentSilentAimTarget end
@@ -4738,11 +4810,11 @@ pcall(function()
             return oldIndex(self, key)
         end
         if key == "Hit" then
-            return CFrame.new(target.Position)
+            return CFrame.new(lastAction == "skill" and GetAimPosition(target) or target.Position)
         elseif key == "Target" then
             return target
         elseif key == "UnitRay" or key == "Origin" or key == "Direction" then
-            local tp = target.Position
+            local tp = lastAction == "skill" and GetAimPosition(target) or target.Position
             local cp = Camera.CFrame.Position
             if key == "Origin" then return cp end
             local dir = (tp - cp).Unit
@@ -4754,12 +4826,12 @@ pcall(function()
 end)
 
 -- 屏幕外目标: 红线指向屏幕边缘对应方向
-local function GetLineEnd(part, origin)
-    local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
+local function GetLineEnd(worldPos)
+    local pos, onScreen = Camera:WorldToViewportPoint(worldPos)
     if onScreen then
         return Vector2.new(pos.X, pos.Y)
     end
-    local rel = Camera.CFrame:PointToObjectSpace(part.Position)
+    local rel = Camera.CFrame:PointToObjectSpace(worldPos)
     local dir = Vector2.new(rel.X, -rel.Y)
     if dir.Magnitude < 1e-3 then dir = Vector2.new(0, 1) end
     dir = dir.Unit
@@ -4777,6 +4849,7 @@ RunService.RenderStepped:Connect(function()
     local wantAim = _G.SilentAimM1R or _G.SilentAimSkill
     if not wantAim and not _G.SilentAimShowLine then
         currentSilentAimTarget = nil
+        aimPos, aimPosTarget, predictRoot = nil, nil, nil
         m1AimOn, skillAimOn = false, false
         SkillAimHookActive = false
         if Line.Visible then Line.Visible = false end
@@ -4798,10 +4871,16 @@ RunService.RenderStepped:Connect(function()
     SkillAimHookActive = skillAimOn and _G.SilentAimTargetPos ~= nil
 
     local target = currentSilentAimTarget
+    if target and target.Parent and _G.SilentAimPredict then
+        aimPos, aimPosTarget = GetPredictedPosition(target), target
+    else
+        aimPos, aimPosTarget = nil, nil
+        predictRoot = nil
+    end
     if _G.SilentAimShowLine and target and target.Parent then
         local origin = GetAimOrigin()
         Line.From = origin
-        Line.To = GetLineEnd(target, origin)
+        Line.To = GetLineEnd(GetAimPosition(target))
         Line.Visible = true
     elseif Line.Visible then
         Line.Visible = false
@@ -4961,6 +5040,10 @@ local function CreateLockHotkeyGui()
     sgui.IgnoreGuiInset = true
     sgui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     sgui.DisplayOrder = 999
+    sgui.DescendantAdded:Connect(function(d)
+        if d:IsA("GuiBase2d") then d.AutoLocalize = false end
+    end)
+    sgui.AutoLocalize = false
     sgui.Parent = parentGui
     pcall(function()
         if syn and syn.protect_gui then
@@ -5228,6 +5311,13 @@ AimSection:Toggle({
     Desc = L("开启后「最近的玩家/选择玩家」可锁屏幕外目标, 关闭只锁视野内"),
     Value = ConfigGet("SilentAim360"),
     Callback = Bind("SilentAim360")
+})
+
+AimSection:Toggle({
+    Title = L("自瞄预判"),
+    Desc = L("根据目标移动速度、距离和延迟, 自动瞄准目标前方 (只对技能生效)"),
+    Value = ConfigGet("SilentAimPredict"),
+    Callback = Bind("SilentAimPredict")
 })
 
 AimSection:Toggle({

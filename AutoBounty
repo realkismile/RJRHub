@@ -975,10 +975,12 @@ local function InstallGameMouseHook()
     return ok
 end
 
+local ThrottleSkillAim
+do
 local SKILL_SEND_INTERVAL = 1 / 30
 local SkillAimScan = setmetatable({}, { __mode = "k" })
 local SkillAimWrapped = setmetatable({}, { __mode = "k" })
-local function ThrottleSkillAim(tool)
+function ThrottleSkillAim(tool)
     if type(getgc) ~= "function" then return false end
     local char = LocalPlayer.Character
     tool = tool or (char and char:FindFirstChildOfClass("Tool"))
@@ -1016,6 +1018,7 @@ local function ThrottleSkillAim(tool)
     end
     if found > 0 then scan.Done = true end
     return found > 0
+end
 end
 
 local function InstallAimHooks(tool)
@@ -1672,6 +1675,7 @@ end
 
 local HUD = {}
 
+do
 local function SetupHUD()
 local RE_EXECUTE_URL = "https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/AutoBounty"
 local SCRIPT_START_TICK = tick()
@@ -1876,6 +1880,7 @@ HUD.QueueAutoReExecute = QueueAutoReExecute
 end
 
 SetupHUD()
+end
 
 local ServerHopCache = { List = nil, Fetching = false }
 
@@ -2293,6 +2298,7 @@ task.spawn(function()
     end
 end)
 
+do
 local function StartV3Loop()
 local AUTO_V3_RANGE = 150
 local AUTO_V3_COOLDOWN = 1.5
@@ -2385,7 +2391,9 @@ end)
 end
 
 StartV3Loop()
+end
 
+do
 local function GetAwakeningRemote()
     local backpack = LocalPlayer:FindFirstChild("Backpack")
     local awakening = backpack and backpack:FindFirstChild("Awakening")
@@ -2415,6 +2423,7 @@ task.spawn(function()
         task.wait(1)
     end
 end)
+end
 
 local function SoruTo(targetPosition)
     local char = LocalPlayer.Character
@@ -2996,6 +3005,7 @@ local function GetAttackTargets()
     return targets
 end
 
+do
 local function PerformFastAttack()
     local char = LocalPlayer.Character
     if not char then return end
@@ -3042,6 +3052,7 @@ task.spawn(function()
         task.wait(math.max(0.05 - elapsed, 0.001))
     end
 end)
+end
 
 local function GetPlayerFruit()
     local char = LocalPlayer.Character
@@ -3158,6 +3169,7 @@ local function InitDragon()
     end
 end
 
+do
 local function FireDragonShot(pos, hit)
     if not Dragon.ShootFunc or not Dragon.Index then return end
     local idx = Dragon.Index
@@ -3289,7 +3301,9 @@ LocalPlayer.CharacterAdded:Connect(function()
         HopCooldownUntil = tick() + HOP_LANDING_GRACE
     end
 end)
+end
 
+do
 local function StartAntiSit()
 local AntiSitBound = nil
 
@@ -3382,6 +3396,7 @@ Players.PlayerRemoving:Connect(function(plr)
         ResetTarget()
     end
 end)
+end
 
 local ESPObjects = {}
 
@@ -3480,6 +3495,7 @@ local function CreateESP(p)
 end
 
 -- Only touch GUI properties when the value actually changed.
+do
 local function UpdateESPText(p, objs, hum, hrp, myHRP)
     local info, barBG, barFG = objs.Info, objs.BarBG, objs.BarFG
     if info then
@@ -3583,6 +3599,7 @@ UI["AutoBounty"] = Tabs.Bounty:Toggle({
         end
     end
 })
+end
 
 local WeaponSkillKeys = {
     Melee      = { "Z", "X", "C" },

@@ -1,4 +1,4 @@
--- RJR Hub loader
+---loader
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -9,6 +9,8 @@ local GET_KEY_URL = "https://ads.luarmor.net/get_key?for=RJRHub-zqOcrASVbolG"
 local CONFIG_DIR = "RJR_HUB"
 local KEY_FILE = CONFIG_DIR .. "/script_key.txt"
 local LAST_FILE = CONFIG_DIR .. "/loader_last.txt"
+
+local LRM_LIBRARY_URL = "https://sdkapi-public.luarmor.net/library.lua"
 
 local SCRIPTS = {
 	{ Id = "farm", Name = "Farm", Desc = "Leveling & all-in-one", Icon = "F",
@@ -81,6 +83,86 @@ local function ApplyKey(key)
 	WriteFile(KEY_FILE, key)
 end
 
+local function ScriptIdOf(s)
+	return s.Url:match("/loaders/(%x+)%.lua") or ""
+end
+
+local lrmApi, lrmLoading
+local function GetLuarmorApi()
+	if lrmApi then return lrmApi end
+	if lrmLoading then
+		local t0 = os.clock()
+		while lrmLoading and os.clock() - t0 < 15 do task.wait() end
+		return lrmApi
+	end
+	lrmLoading = true
+	local ok, api = pcall(function()
+		return loadstring(game:HttpGet(LRM_LIBRARY_URL))()
+	end)
+	if ok and type(api) == "table" and type(api.check_key) == "function" then
+		lrmApi = api
+	else
+		warn("[RJR Loader] Luarmor library failed: " .. tostring(api))
+	end
+	lrmLoading = false
+	return lrmApi
+end
+task.spawn(GetLuarmorApi)
+
+local function KeyFormatOk(key)
+	return #key == 32 and key:match("^%w+$") ~= nil
+end
+
+local KEY_ERRORS = {
+	KEY_EXPIRED = { Text = "Key expired. Click Get key for a new one" },
+	KEY_BANNED = { Text = "This key is blacklisted. Contact us on Discord" },
+	KEY_HWID_LOCKED = { Text = "Key is locked to another device. Reset HWID (Get key page or Discord bot)" },
+	KEY_INCORRECT = { Text = "Key does not exist. Check it or get a new one" },
+	KEY_INVALID = { Text = "Invalid key format. Paste the full 32-character key" },
+	SCRIPT_ID_INCORRECT = { Text = "This script is unavailable right now. Report it on Discord" },
+	SCRIPT_ID_INVALID = { Text = "This script is unavailable right now. Report it on Discord" },
+	INVALID_EXECUTOR = { Text = "Your executor is not supported by the key system" },
+	SECURITY_ERROR = { Text = "Key check blocked by security. Try again", Retry = true },
+	TIME_ERROR = { Text = "Your system clock is wrong. Sync it and try again", Retry = true },
+	UNKNOWN_ERROR = { Text = "Key server error. Try again or launch anyway", Retry = true },
+}
+
+local function FormatExpire(ts)
+	ts = tonumber(ts)
+	if not ts or ts <= 0 then return "lifetime key" end
+	local left = ts - os.time()
+	if left <= 0 then return "expires soon" end
+	local d, h, m = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.floor(left % 3600 / 60)
+	if d > 0 then return ("expires in %dd %dh"):format(d, h) end
+	if h > 0 then return ("expires in %dh %dm"):format(h, m) end
+	return ("expires in %dm"):format(math.max(m, 1))
+end
+
+local validCache = {}
+
+local function CheckKey(key, scriptId)
+	local cacheKey = key .. "|" .. scriptId
+	if validCache[cacheKey] then return validCache[cacheKey] end
+	local api = GetLuarmorApi()
+	if not api then return nil, "library" end
+	local result, done = nil, false
+	task.spawn(function()
+		local ok, st = pcall(function()
+			api.script_id = scriptId
+			return api.check_key(key)
+		end)
+		result = ok and type(st) == "table" and type(st.code) == "string" and st or nil
+		if not ok then warn("[RJR Loader] check_key error: " .. tostring(st)) end
+		done = true
+	end)
+	local t0 = os.clock()
+	while not done and os.clock() - t0 < 15 do task.wait() end
+	if not done then return nil, "timeout" end
+	if not result then return nil, "request" end
+	if result.code == "KEY_VALID" then validCache[cacheKey] = result end
+	return result
+end
+
 local function GuiParent()
 	if type(gethui) == "function" then
 		local ok, h = pcall(gethui)
@@ -91,7 +173,6 @@ local function GuiParent()
 	return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- 界面: 顶部是和 Discord 卡片同款的 RJR 流体横幅, 下面是脚本列表; 黑白灰配色, 与 Hub 主界面统一
 local WHITE = Color3.new(1, 1, 1)
 local C = {
 	Panel = Color3.fromRGB(19, 21, 27),
@@ -126,7 +207,6 @@ local function Tween(o, t, props, style, dir)
 	return tw
 end
 
--- 无动画时直接赋值, 避免和淡入动画抢属性
 local function Set(o, t, props, style)
 	if t <= 0 then
 		for k, v in pairs(props) do o[k] = v end
@@ -198,7 +278,6 @@ local function DiscordIconAsset()
 end
 local DISCORD_ICON = DiscordIconAsset()
 
--- 先把横幅准备好 (下载模块 + 图片写到本地 + 预加载进显存), 再显示界面, 避免打开时横幅是一块黑色
 do
 	if not RJRBanner then
 		local ok, mod = pcall(function()
@@ -217,7 +296,6 @@ do
 	end
 	if DISCORD_ICON then table.insert(assets, DISCORD_ICON) end
 	if #assets > 0 then
-		-- PreloadAsync 等图片真正加载完; 最多等 3 秒, 不会一直卡住
 		local done = false
 		task.spawn(function()
 			pcall(function() game:GetService("ContentProvider"):PreloadAsync(assets) end)
@@ -228,9 +306,8 @@ do
 	end
 end
 
--- 尺寸: 按脚本数量自动算高度
 local W, PAD = 372, 14
-local BANNER_H = math.floor((W - PAD * 2) / 4 + 0.5)   -- 流体图集是 4:1
+local BANNER_H = math.floor((W - PAD * 2) / 4 + 0.5)
 local LIST_LABEL_Y = PAD + BANNER_H + 16
 local LIST_Y = LIST_LABEL_Y + 22
 local ROW_H, ROW_GAP = 46, 4
@@ -238,7 +315,7 @@ local LIST_H = #SCRIPTS * ROW_H + (#SCRIPTS - 1) * ROW_GAP
 local KEY_Y = LIST_Y + LIST_H + 16
 local DISCORD_Y = KEY_Y + 22 + 40 + 10
 local STATUS_Y = DISCORD_Y + 38 + 8
-local RUN_Y = STATUS_Y + 22
+local RUN_Y = STATUS_Y + 38
 local H = RUN_Y + 42 + 34
 
 local gui = New("ScreenGui", {
@@ -282,7 +359,6 @@ if workspace.CurrentCamera then
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(Refit)
 end
 
--- 窗口 (阴影 + 面板)
 local win = New("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
@@ -308,7 +384,6 @@ local panel = New("Frame", {
 	Parent = win,
 }, { Corner(20), Stroke(WHITE, 0.9) })
 
--- 横幅: 先显示深色底, 流体动画模块加载好后直接挂上 (与 Discord 卡片共用 RJRBanner)
 local banner = New("ImageLabel", {
 	Size = UDim2.new(1, -PAD * 2, 0, BANNER_H),
 	Position = UDim2.fromOffset(PAD, PAD),
@@ -351,7 +426,6 @@ closeBtn.MouseLeave:Connect(function()
 	Tween(closeX, 0.2, { ImageColor3 = C.Sub })
 end)
 
--- 拖动 (按住横幅)
 do
 	local dragging, dragStart, startPos
 	banner.InputBegan:Connect(function(input)
@@ -382,7 +456,6 @@ local function SectionLabel(text, y)
 	})
 end
 
--- 脚本列表
 SectionLabel("Select script", LIST_LABEL_Y)
 Text({
 	AnchorPoint = Vector2.new(1, 0),
@@ -466,7 +539,6 @@ for i, s in ipairs(SCRIPTS) do
 	end)
 end
 
--- Key 输入
 SectionLabel("Key", KEY_Y)
 
 local keyField = New("Frame", {
@@ -523,7 +595,6 @@ local getKeyText = Text({
 getKeyBtn.MouseEnter:Connect(function() Tween(getKeyBtn, 0.15, { BackgroundTransparency = 0.85 }) end)
 getKeyBtn.MouseLeave:Connect(function() Tween(getKeyBtn, 0.15, { BackgroundTransparency = 0.92 }) end)
 
--- Discord 按钮 (Discord 品牌蓝): 图标 + 文字居中, 点击复制邀请链接
 local DISCORD_BLUE = Color3.fromRGB(88, 101, 242)
 local DISCORD_HOVER = Color3.fromRGB(110, 122, 246)
 local discordBtn = New("TextButton", {
@@ -572,19 +643,18 @@ end)
 discordBtn.MouseButton1Down:Connect(function() Tween(discordScale, 0.1, { Scale = 0.97 }) end)
 discordBtn.MouseButton1Up:Connect(function() Tween(discordScale, 0.2, { Scale = 1 }) end)
 
--- 状态提示
 local status = Text({
-	Size = UDim2.new(1, -PAD * 2, 0, 16),
+	Size = UDim2.new(1, -PAD * 2, 0, 32),
 	Position = UDim2.fromOffset(PAD, STATUS_Y),
 	Text = "",
 	TextSize = 13,
 	TextColor3 = C.Sub,
 	TextXAlignment = Enum.TextXAlignment.Center,
-	TextTruncate = Enum.TextTruncate.AtEnd,
+	TextYAlignment = Enum.TextYAlignment.Center,
+	TextWrapped = true,
 	Parent = panel,
 })
 
--- 启动按钮 (白底黑字)
 local runBtn = New("TextButton", {
 	Size = UDim2.new(1, -PAD * 2, 0, 42),
 	Position = UDim2.fromOffset(PAD, RUN_Y),
@@ -621,14 +691,12 @@ Text({
 	Parent = panel,
 })
 
--- 横幅动画在淡入之前挂上, 和界面一起出现
 local bannerHandle
 if RJRBanner then
 	local ok, h = pcall(RJRBanner.Mount, banner)
 	if ok then bannerHandle = h end
 end
 
--- 上次选的脚本
 do
 	local last = ReadFile(LAST_FILE)
 	local found = false
@@ -638,7 +706,6 @@ do
 	Select(found and last or SCRIPTS[1].Id, true)
 end
 
--- 整体淡入淡出: 记下每个元素原本的透明度, 统一从全透明渐变过去 (不用 CanvasGroup, 文字保持清晰)
 local FADE_PROPS = {
 	{ "GuiObject", "BackgroundTransparency" },
 	{ "TextLabel", "TextTransparency" },
@@ -663,7 +730,6 @@ local function FadeIn(t)
 	for _, f in ipairs(fadeTargets) do Tween(f[1], t, { [f[2]] = f[3] }) end
 end
 local function FadeOut(t)
-	-- 关闭时重新收集, 连横幅动画后加的文字图层一起淡出
 	for _, f in ipairs(Collect()) do Tween(f[1], t, { [f[2]] = 1 }) end
 end
 
@@ -737,27 +803,16 @@ end)
 closeBtn.MouseButton1Click:Connect(function() Close() end)
 
 local running = false
-local function Launch()
-	if running then return end
-	local key = Trim(keyBox.Text)
-	if key == "" or key == GET_KEY_URL then
-		SetStatus("Enter your key first", C.Bad)
-		Tween(keyStroke, 0.2, { Color = C.Bad, Transparency = 0.2 })
-		task.delay(1, function() if alive then Tween(keyStroke, 0.4, { Color = WHITE, Transparency = 0.9 }) end end)
-		task.spawn(Shake)
-		return
-	end
-	local target
-	for _, s in ipairs(SCRIPTS) do
-		if s.Id == selected then target = s end
-	end
-	if not target then
-		SetStatus("Select a script first", C.Bad)
-		task.spawn(Shake)
-		return
-	end
+local forceKey
 
-	running = true
+local function KeyError(text)
+	SetStatus(text, C.Bad)
+	Tween(keyStroke, 0.2, { Color = C.Bad, Transparency = 0.2 })
+	task.delay(1.2, function() if alive then Tween(keyStroke, 0.4, { Color = WHITE, Transparency = 0.9 }) end end)
+	task.spawn(Shake)
+end
+
+local function StartScript(target, key)
 	ApplyKey(key)
 	WriteFile(LAST_FILE, target.Id)
 	runText.Text = "Launching…"
@@ -779,12 +834,78 @@ local function Launch()
 		end
 	end)
 end
+local function Launch()
+	if running or not alive then return end
+	local key = Trim(keyBox.Text)
+	if key == "" or key == GET_KEY_URL then
+		KeyError("Enter your key first")
+		return
+	end
+	if not KeyFormatOk(key) then
+		KeyError(KEY_ERRORS.KEY_INVALID.Text)
+		return
+	end
+	local target
+	for _, s in ipairs(SCRIPTS) do
+		if s.Id == selected then target = s end
+	end
+	if not target then
+		SetStatus("Select a script first", C.Bad)
+		task.spawn(Shake)
+		return
+	end
+
+	if forceKey == key then
+		StartScript(target, key)
+		return
+	end
+
+	running = true
+	runText.Text = "Checking key…"
+	SetStatus("Checking your key…", C.Sub)
+	task.spawn(function()
+		local st, err = CheckKey(key, ScriptIdOf(target))
+		if not alive then return end
+		running = false
+
+		if st and st.code == "KEY_VALID" then
+			local info = type(st.data) == "table" and st.data or {}
+			SetStatus("Key valid, " .. FormatExpire(info.auth_expire), C.Good)
+			runText.Text = "Launching…"
+			task.wait(0.7)
+			if alive then StartScript(target, key) end
+			return
+		end
+
+		runText.Text = "Launch"
+		local def = st and KEY_ERRORS[st.code]
+		if not st then
+			forceKey = key
+			runText.Text = "Launch anyway"
+			KeyError(err == "timeout" and "Key server timed out. Click again to launch anyway"
+				or "Could not reach the key server. Click again to launch anyway")
+		elseif def then
+			if def.Retry then
+				forceKey = key
+				runText.Text = "Launch anyway"
+			end
+			KeyError(def.Text)
+		else
+			KeyError("Key check failed: " .. tostring(st.message or st.code))
+		end
+	end)
+end
+keyBox:GetPropertyChangedSignal("Text"):Connect(function()
+	if forceKey and Trim(keyBox.Text) ~= forceKey and not running then
+		forceKey = nil
+		runText.Text = "Launch"
+	end
+end)
 runBtn.MouseButton1Click:Connect(Launch)
 keyBox.FocusLost:Connect(function(enterPressed)
 	if enterPressed then Launch() end
 end)
 
--- 打开动画
 for _, f in ipairs(fadeTargets) do f[1][f[2]] = 1 end
 Tween(blur, 0.4, { Size = 14 })
 Tween(dim, 0.4, { BackgroundTransparency = 0.55 })

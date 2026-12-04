@@ -102,7 +102,7 @@ local LangMap = {
     ["本服停留已达 %d 分钟，赏金危险解除后立刻跳服"] = "Server stay reached %d min, hopping as soon as the bounty risk clears",
     ["自动瞬步"] = "Auto Soru",
     ["重力F传送"] = "Gravity F Teleport",
-    ["果实是重力时，目标超过 150 格就用 F 直接传送过去并立刻取消飞行"] = "With Gravity fruit, uses F to teleport to targets over 150 studs away, then cancels the flight",
+    ["果实是重力时，目标超过 1000 格就用 F 直接传送过去并立刻取消飞行"] = "With Gravity fruit, uses F to teleport to targets over 1000 studs away, then cancels the flight",
     ["自动逃跑"] = "Auto Flee",
     ["逃跑血量阈值(%)"] = "Flee HP threshold (%)",
     ["手持武器类型"] = "Hold Weapon",
@@ -2785,7 +2785,7 @@ task.spawn(function()
 end)
 
 do
-    local GRAVITY_TP_MIN = 150
+    local GRAVITY_TP_MIN = 1000
     local GRAVITY_TP_COOLDOWN = 4
     local GravityTPLast = 0
 
@@ -3686,7 +3686,7 @@ UI["AutoSoru"] = Tabs.Attacks:Toggle({
 
 UI["GravityTP"] = Tabs.Attacks:Toggle({
     Title = T("重力F传送"),
-    Desc = T("果实是重力时，目标超过 150 格就用 F 直接传送过去并立刻取消飞行"),
+    Desc = T("果实是重力时，目标超过 1000 格就用 F 直接传送过去并立刻取消飞行"),
     Value = Settings.GravityTP,
     Callback = function(v)
         Settings.GravityTP = v

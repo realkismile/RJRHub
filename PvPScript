@@ -1550,7 +1550,22 @@ setreadonly(mt, false)
 local _FIRESERVER = "FireServer"
 local _INVOKESERVER = "InvokeServer"
 SkillAimHookActive = false
+-- 放技能爆 ping 修复: 技能每帧把瞄准点 FireServer 到武器自己的 RemoteEvent, 高帧率时上传堵塞。
+-- 同一个远程 1/30 秒内的瞄准包直接丢掉 (只丢单个 Vector3 参数的包, 开始/停止信号不受影响)。不锁帧。
+local SKILL_SEND_INTERVAL = 1 / 30
+local skillSendLast = setmetatable({}, { __mode = "k" })
 mt.__namecall = newcclosure(function(self, ...)
+    if select("#", ...) == 1 and getnamecallmethod() == _FIRESERVER then
+        local arg = ...
+        if typeof(arg) == "Vector3" and not checkcaller() and tostring(self) == "RemoteEvent" then
+            local now = os.clock()
+            local last = skillSendLast[self]
+            if last and now - last < SKILL_SEND_INTERVAL then
+                return nil
+            end
+            skillSendLast[self] = now
+        end
+    end
     if not SkillAimHookActive then
         return oldNamecall(self, ...)
     end
@@ -4737,72 +4752,6 @@ local function GetPredictedPosition(target)
     return pos + velocity * math.min(lead, PREDICT_MAX_LEAD / speed)
 end
 
--- 放技能爆 ping 修复: 技能每帧 FireServer(ctx:aim()), 高帧率时上传堵塞。把每个技能 ctx 的 aim 限到 30 次/秒 (不锁帧)
-do
-    local SKILL_SEND_INTERVAL = 1 / 30
-    local env = getgenv and getgenv() or _G
-    local wrappedSet = env.RJRSkillAimWrapped or setmetatable({}, { __mode = "k" })
-    env.RJRSkillAimWrapped = wrappedSet
-    local scans = setmetatable({}, { __mode = "k" })
-
-    function RJRThrottleSkillAim(tool)
-        if type(getgc) ~= "function" then return false end
-        local char = LocalPlayer.Character
-        tool = tool or (char and char:FindFirstChildOfClass("Tool"))
-        if typeof(tool) ~= "Instance" or not tool:IsA("Tool") then return false end
-        local gui = LocalPlayer:FindFirstChild("PlayerGui")
-        local modules = gui and gui:FindFirstChild("MovesetModules")
-        if not modules or not modules:FindFirstChild(tool.Name) then return false end
-        local scan = scans[tool]
-        if scan and (scan.Done or tick() - scan.Last < 3 or scan.Tries >= 5) then return scan.Done == true end
-        scan = scan or { Tries = 0, Last = 0 }
-        scans[tool] = scan
-        scan.Tries = scan.Tries + 1
-        scan.Last = tick()
-        local found = 0
-        for _, t in ipairs(getgc(true)) do
-            if type(t) == "table" and rawget(t, "tool") == tool and type(rawget(t, "aim")) == "function"
-                and type(rawget(t, "remotes")) == "table" then
-                found = found + 1
-                local orig = rawget(t, "aim")
-                if not wrappedSet[t] and not wrappedSet[orig] then
-                    local last = setmetatable({}, { __mode = "k" })
-                    local wrapped = function(self, ...)
-                        if coroutine.isyieldable() then
-                            local th = coroutine.running()
-                            local prev = last[th]
-                            local now = os.clock()
-                            if prev and now - prev < SKILL_SEND_INTERVAL then
-                                task.wait(SKILL_SEND_INTERVAL - (now - prev))
-                            end
-                            last[th] = os.clock()
-                        end
-                        return orig(self, ...)
-                    end
-                    wrappedSet[t] = true
-                    wrappedSet[wrapped] = true
-                    t.aim = wrapped
-                end
-            end
-        end
-        if found > 0 then scan.Done = true end
-        return found > 0
-    end
-
-    local function watchCharacter(char)
-        char.ChildAdded:Connect(function(child)
-            if not child:IsA("Tool") then return end
-            task.delay(0.5, function()
-                if child.Parent == char then pcall(RJRThrottleSkillAim, child) end
-            end)
-        end)
-        local tool = char:FindFirstChildOfClass("Tool")
-        if tool then task.defer(pcall, RJRThrottleSkillAim, tool) end
-    end
-    if LocalPlayer.Character then watchCharacter(LocalPlayer.Character) end
-    LocalPlayer.CharacterAdded:Connect(watchCharacter)
-end
-
 -- 只有技能用预判: 记住最后按的是技能键还是 M1/R (按住技能键时点 M1 仍算技能)
 local SKILL_KEYS = {
     [Enum.KeyCode.Z] = true, [Enum.KeyCode.X] = true, [Enum.KeyCode.C] = true,
@@ -4814,7 +4763,6 @@ UIS.InputBegan:Connect(function(input)
     if SKILL_KEYS[input.KeyCode] then
         heldSkills[input.KeyCode] = true
         lastAction = "skill"
-        task.spawn(pcall, RJRThrottleSkillAim)
     elseif (input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.R)
         and next(heldSkills) == nil then
         lastAction = "m1r"

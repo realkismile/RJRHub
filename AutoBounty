@@ -1255,28 +1255,105 @@ function RJR:SafeGoal(cf, cruise)
     return cf
 end
 
+RJR.Mover = { MaxDt = 0.1, PullbackDist = 10 }
+function RJR.Mover:GetPart()
+    local part = self.Part
+    if part and part.Parent == Workspace then return part end
+    part = Instance.new("Part")
+    part.Name = "RJRBountyTweenPart"
+    part.Size = Vector3.new(1, 1, 1)
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.CastShadow = false
+    part.Transparency = 1
+    part.Parent = Workspace
+    self.Part = part
+    return part
+end
+function RJR.Mover:Step(deltaTime)
+    local tween = self.Tween
+    if not tween or tween.PlaybackState ~= Enum.PlaybackState.Playing then return end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or char ~= self.Char or not hum or hum.Health <= 0 then
+        tween:Cancel()
+        return
+    end
+    local part = self:GetPart()
+    if self.LastSet and (hrp.Position - self.LastSet).Magnitude > self.PullbackDist then
+        part.CFrame = hrp.CFrame
+    end
+    local goal = self.Goal
+    local cur = part.Position
+    local delta = goal.Position - cur
+    local dist = delta.Magnitude
+    local step = self.Speed * math.min(deltaTime or (1 / 60), self.MaxDt)
+    local arrived = dist <= step
+    if arrived then
+        part.CFrame = goal
+    else
+        part.CFrame = CFrame.new(cur + delta.Unit * step) * goal.Rotation
+    end
+    hrp.CFrame = part.CFrame
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.AssemblyAngularVelocity = Vector3.zero
+    self.LastSet = part.Position
+    if arrived then
+        tween.PlaybackState = Enum.PlaybackState.Completed
+        tween:Cancel()
+    end
+end
+function RJR.Mover:Start(hrp, cf, speed)
+    local mover = self
+    local tween = { PlaybackState = Enum.PlaybackState.Playing }
+    function tween:Cancel()
+        if self.PlaybackState == Enum.PlaybackState.Playing then
+            self.PlaybackState = Enum.PlaybackState.Cancelled
+        end
+        if mover.Tween == self then
+            mover.Tween = nil
+            if mover.Conn then
+                mover.Conn:Disconnect()
+                mover.Conn = nil
+            end
+        end
+    end
+    self.Tween = tween
+    self.Char = LocalPlayer.Character
+    self.Goal = cf
+    self.Speed = speed
+    self.LastSet = nil
+    self:GetPart().CFrame = hrp.CFrame
+    if not self.Conn then
+        self.Conn = RunService.Stepped:Connect(function(_, deltaTime)
+            SafeCall(mover.Step, mover, deltaTime)
+        end)
+    end
+    return tween
+end
+
 local function MoveTo(cf, speed)
     local hrp = GetHRP(LocalPlayer)
     local hum = GetHumanoid(LocalPlayer)
     if not hrp or not hum then return end
     speed = math.max(tonumber(speed) or RJR:Speed(), 1)
     cf = RJR:SafeGoal(cf, (cf.Position - hrp.Position).Magnitude > RJR:SnapRange())
-    if ActiveTween and ActiveTween.PlaybackState == Enum.PlaybackState.Playing
-        and RJR.ActiveTweenSpeed == speed
-        and TweenTargetPos and (cf.Position - TweenTargetPos).Magnitude <= RJR.TweenRefreshDist then
+    local mover = RJR.Mover
+    if ActiveTween and ActiveTween == mover.Tween and ActiveTween.PlaybackState == Enum.PlaybackState.Playing then
+        mover.Goal = cf
+        mover.Speed = speed
+        TweenTargetPos = cf.Position
+        RJR.ActiveTweenSpeed = speed
         return
     end
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    hrp.AssemblyAngularVelocity = Vector3.zero
-    pcall(function() hum:ChangeState(Enum.HumanoidStateType.Physics) end)
-    local distance = (cf.Position - hrp.Position).Magnitude
     StopTween()
-    local tween = RJR.Tween:Create(hrp, TweenInfo.new(distance / speed, Enum.EasingStyle.Linear), { CFrame = cf })
-    ActiveTween = tween
+    ActiveTween = mover:Start(hrp, cf, speed)
     TweenTargetPos = cf.Position
     RJR.ActiveTweenSpeed = speed
     NoclipStart()
-    tween:Play()
 end
 
 local function RandomOffset()

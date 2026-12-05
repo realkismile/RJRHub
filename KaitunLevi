@@ -212,6 +212,10 @@ T, ModeDisplay = (function()
         ["ui.bribe"] = { en = "Bribe", es = "Soborno", zh = "贿赂", th = "สินบน" },
         ["ui.floatingball"] = { en = "Floating Button", es = "Botón flotante", zh = "悬浮球", th = "ปุ่มลอย" },
         ["ui.floatingball.desc"] = { en = "Draggable button to open/close this menu (hotkey G always works)", es = "Botón arrastrable para abrir/cerrar el menú (la tecla G siempre funciona)", zh = "可拖动的悬浮球，点击开关菜单（热键 G 始终可用）", th = "ปุ่มลากได้สำหรับเปิด/ปิดเมนูนี้ (ปุ่มลัด G ใช้ได้เสมอ)" },
+        ["cfg.export"] = { en = "Export Config to Clipboard", es = "Exportar configuración al portapapeles", zh = "导出配置到剪切板", th = "ส่งออกการตั้งค่าไปยังคลิปบอร์ด" },
+        ["cfg.export.desc"] = { en = "Copies getgenv().Config = {...}; paste it before the loader line to import", es = "Copia getgenv().Config = {...}; pégalo antes de la línea del loader para importarla", zh = "复制成 getgenv().Config = {...}，粘在加载脚本那行前面就能导入", th = "คัดลอกเป็น getgenv().Config = {...} วางไว้ก่อนบรรทัด loader เพื่อนำเข้า" },
+        ["cfg.exported"] = { en = "Config copied to clipboard", es = "Configuración copiada al portapapeles", zh = "已复制配置到剪切板", th = "คัดลอกการตั้งค่าไปยังคลิปบอร์ดแล้ว" },
+        ["cfg.export.fail"] = { en = "This executor cannot write to the clipboard", es = "Este ejecutor no puede escribir en el portapapeles", zh = "当前执行器不支持写剪切板", th = "executor นี้เขียนคลิปบอร์ดไม่ได้" },
         ["ui.details"] = { en = "Details", es = "Detalles", zh = "详情", th = "รายละเอียด" },
         ["ui.teammates"] = { en = "Teammates", es = "Compañeros", zh = "队友", th = "เพื่อนร่วมทีม" },
         ["webhook.auto"] = { en = "Auto Send Progress", es = "Enviar progreso automáticamente", zh = "自动发送进度", th = "ส่งความคืบหน้าอัตโนมัติ" },
@@ -498,7 +502,6 @@ TranslateStatus, SetStatus = (function(LanguageCode)
         ["El reinicio en Tiki falló: reintentando"] = { en = "Reset at Tiki failed, retrying", zh = "Tiki 重置失败 正在重试", th = "รีเซ็ตที่ Tiki ล้มเหลว กำลังลองใหม่" },
         ["El reinicio se quedó colgado: lo libero y sigo"] = { en = "Reset got stuck: releasing it and continuing", zh = "重生卡住了 已解除锁定并继续", th = "การรีเซ็ตค้างอยู่ ปลดล็อกและทำต่อ" },
         ["Corazón enganchado: subo al barco en 2 s"] = { en = "Heart hooked, boarding in 2s", zh = "心脏已勾中 等待2秒后上船", th = "เกี่ยวหัวใจได้แล้ว จะขึ้นเรือใน 2 วินาที" },
-        ["En el timón: vuelvo en barco en 2 s"] = { en = "At the helm, sailing back in 2s", zh = "已上驾驶座 等待2秒后开船返航", th = "อยู่ที่พวงมาลัย จะแล่นเรือกลับใน 2 วินาที" },
         ["Navegación ocupada: espero antes de comprar barco"] = { en = "Navigation busy: waiting before buying a boat", zh = "导航被占用 稍后再买船", th = "การนำทางถูกใช้งานอยู่: รอก่อนซื้อเรือ" },
         ["Sigo bloqueado: espero antes de volver a reiniciar"] = { en = "Still stuck: waiting before resetting again", zh = "仍然卡住 等待冷却后再重生", th = "ยังติดค้าง: รอก่อนรีเซ็ตอีกครั้ง" },
         ["Enganche: el servidor no respondió al disparo, reintento"] = { en = "Hook: the server did not respond to the shot, retrying", zh = "勾心脏 服务器没有响应发射 重试", th = "เกี่ยว: เซิร์ฟเวอร์ไม่ตอบสนองการยิง กำลังลองใหม่" },
@@ -522,6 +525,7 @@ TranslateStatus, SetStatus = (function(LanguageCode)
         ["Corazón desaparecido: voy al muelle a comprar barco"] = { en = "Heart gone, going to the dock to buy a boat", zh = "心脏已消失 前往码头买船", th = "หัวใจหายไป กำลังไปท่าเรือเพื่อซื้อเรือ" },
     }
     local StatusPatterns = {
+        { es = "En el timón: vuelvo en barco en 10 s (llevo {1} s)", en = "At the helm, sailing back in 10s ({1}s)", zh = "已上驾驶座 等待10秒后开船返航 (已等 {1} 秒)", nested = false, th = "อยู่ที่พวงมาลัย จะแล่นเรือกลับใน 10 วินาที ({1} วินาที)" },
         { es = "Personaje bloqueado en el sitio ({1}): lo libero", en = "Character stuck in place ({1}): freeing it", zh = "人物卡在原地 ({1}) 正在解卡", nested = false, th = "ตัวละครติดอยู่กับที่ ({1}): กำลังปลด" },
         { es = "Personaje bloqueado en el sitio ({1}): teletransporte forzado", en = "Character stuck in place ({1}): forcing a teleport", zh = "人物卡在原地 ({1}) 强制传送解卡", nested = false, th = "ตัวละครติดอยู่กับที่ ({1}): บังคับวาร์ป" },
         { es = "Siguiendo: el barco del capitán está a más de {1} — no lo persigo", en = "Following: captain's boat is over {1} away - not chasing it", zh = "跟随 队长船超出{1} 不追", nested = false, th = "กำลังตาม: เรือของกัปตันอยู่ห่างเกิน {1} - ไม่ไล่ตาม" },
@@ -810,6 +814,23 @@ function LoadConfig()
     end)
 end
 LoadConfig()
+do
+    local env = getgenv and getgenv()
+    local injected = env and env.Config
+    if type(injected) == "table" then
+        local applied = 0
+        for _, key in ipairs(ConfigKeys) do
+            if injected[key] ~= nil then
+                _G[key] = DeepCopy(injected[key])
+                applied = applied + 1
+            end
+        end
+        if applied > 0 then
+            SaveConfig()
+            print("[Auto Leviathan] getgenv().Config imported: " .. tostring(applied) .. " keys")
+        end
+    end
+end
 do
     local function TravelNumber(value, fallback, minimum, maximum)
         return math.clamp(tonumber(value) or fallback, minimum, maximum)
@@ -5353,9 +5374,14 @@ local function HeartFinishPhase()
             SetStatus("Corazón enganchado: subo al timón")
             BoardSeatRetry(DriverSeat)
         end
-        SetStatus("En el timón: vuelvo en barco en 2 s")
         local PostBoardStart = os.clock()
-        while _G.AutoLeviathanFull and os.clock() - PostBoardStart < 2 do
+        while _G.AutoLeviathanFull and os.clock() - PostBoardStart < 10 do
+            SetStatus("En el timón: vuelvo en barco en 10 s (llevo " .. math.floor(os.clock() - PostBoardStart) .. " s)")
+            local bW = GetOwnBoat()
+            local sW = bW and bW:FindFirstChild("VehicleSeat")
+            if sW and not IsSittingOn(sW) then
+                BoardSeatRetry(sW)
+            end
             task.wait(0.25)
         end
         Returned = ReturnTiki()
@@ -10527,6 +10553,95 @@ do
             end
         end,
     })
+    local function ConfigToLua(value, indent)
+        local kind = type(value)
+        if kind == "number" then
+            if value ~= value or value == math.huge or value == -math.huge then
+                return "0"
+            end
+            if value == math.floor(value) and math.abs(value) < 1e15 then
+                return string.format("%d", value)
+            end
+            return string.format("%.14g", value)
+        elseif kind == "boolean" then
+            return value and "true" or "false"
+        elseif kind == "string" then
+            local escaped = value:gsub("\\", "\\\\"):gsub("\"", "\\\""):gsub("%c", function(c)
+                if c == "\n" then return "\\n" end
+                if c == "\r" then return "\\r" end
+                if c == "\t" then return "\\t" end
+                return string.format("\\%d", string.byte(c))
+            end)
+            return "\"" .. escaped .. "\""
+        elseif kind ~= "table" then
+            return "nil"
+        end
+        local inner = string.rep("    ", indent + 1)
+        local parts, keys = {}, {}
+        local arrayLen = #value
+        for i = 1, arrayLen do
+            parts[#parts + 1] = inner .. ConfigToLua(value[i], indent + 1)
+        end
+        for key in pairs(value) do
+            if not (type(key) == "number" and key >= 1 and key <= arrayLen and key == math.floor(key)) then
+                keys[#keys + 1] = key
+            end
+        end
+        if indent == 0 then
+            local order = {}
+            for i, key in ipairs(ConfigKeys) do
+                order[key] = i
+            end
+            table.sort(keys, function(a, b)
+                local oa, ob = order[a] or math.huge, order[b] or math.huge
+                if oa ~= ob then
+                    return oa < ob
+                end
+                return tostring(a) < tostring(b)
+            end)
+        else
+            table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        end
+        local LUA_KEYWORDS = " and break do else elseif end false for function if in local nil not or repeat return then true until while "
+        for _, key in ipairs(keys) do
+            local keyText
+            if type(key) == "string" and key:match("^[%a_][%w_]*$") and not LUA_KEYWORDS:find(" " .. key .. " ", 1, true) then
+                keyText = key
+            elseif type(key) == "number" and key == math.floor(key) then
+                keyText = "[" .. string.format("%d", key) .. "]"
+            else
+                keyText = "[" .. ConfigToLua(tostring(key), 0) .. "]"
+            end
+            parts[#parts + 1] = inner .. keyText .. " = " .. ConfigToLua(value[key], indent + 1)
+        end
+        if #parts == 0 then
+            return "{}"
+        end
+        return "{\n" .. table.concat(parts, ",\n") .. ",\n" .. string.rep("    ", indent) .. "}"
+    end
+    local ExportButton = Tabs.Config:AddButton({
+        Title = T("cfg.export"),
+        Description = T("cfg.export.desc"),
+        Callback = function()
+            local data = {}
+            for _, key in ipairs(ConfigKeys) do
+                if _G[key] ~= nil then
+                    data[key] = _G[key]
+                end
+            end
+            local text = "getgenv().Config = " .. ConfigToLua(data, 0)
+            local writers = { setclipboard, toclipboard, writeclipboard, type(syn) == "table" and syn.write_clipboard or nil }
+            for i = 1, 4 do
+                local writer = writers[i]
+                if type(writer) == "function" and pcall(writer, text) then
+                    SendNotify(T("notify.title"), T("cfg.exported"))
+                    return
+                end
+            end
+            SendNotify(T("notify.title"), T("cfg.export.fail"))
+        end,
+    })
+    ButtonKeys[#ButtonKeys + 1] = { element = ExportButton, key = "cfg.export", desc = "cfg.export.desc" }
 end
 do
     Tabs.Announce:AddParagraph({
@@ -10570,6 +10685,9 @@ ApplyLanguage = function()
     for _, item in ipairs(ButtonKeys) do
         pcall(function()
             item.element:SetTitle(T(item.key))
+            if item.desc then
+                item.element:SetDesc(T(item.desc))
+            end
         end)
     end
     if ModeDropdown then

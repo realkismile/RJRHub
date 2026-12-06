@@ -1342,6 +1342,116 @@ local function getClosestFruit()
     return closestFruit
 end
 
+local GravityTP = { Min = 1000, Cooldown = 4, Last = 0, Active = false }
+
+function GravityTP.FindTool()
+    for _, container in ipairs({ LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack") }) do
+        for _, item in ipairs(container and container:GetChildren() or {}) do
+            if item:IsA("Tool") and item.ToolTip == "Blox Fruit" and item.Name:find("Gravity", 1, true)
+                and item:FindFirstChild("InFlight") then
+                return item
+            end
+        end
+    end
+    return nil
+end
+
+function GravityTP.Tool()
+    local tool = GravityTP.FindTool()
+    local level = tool and tool:FindFirstChild("Level")
+    if tool and (not level or level.Value >= 50) then return tool end
+    return nil
+end
+
+function GravityTP.InvokeBlank(hum, ...)
+    local args = table.pack(...)
+    local state = { Pending = 0 }
+    for _, remote in ipairs(hum:GetChildren()) do
+        if remote:IsA("RemoteFunction") and remote.Name == "" then
+            state.Pending = state.Pending + 1
+            task.spawn(function()
+                pcall(function() remote:InvokeServer(table.unpack(args, 1, args.n)) end)
+                state.Pending = state.Pending - 1
+            end)
+        end
+    end
+    return state
+end
+
+function GravityTP.Teleport(goal, aim)
+    local char = LocalPlayer.Character
+    local tool = GravityTP.Tool()
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if GravityTP.Active or not tool or tool.InFlight.Value then return false end
+    if not hrp or not hum or hum.Health <= 0 or hum.Sit then return false end
+    GravityTP.Active = true
+    local arrived = false
+    pcall(function()
+        StopFruitFlight()
+        hum.PlatformStand = false
+        if tool.Parent ~= char then hum:EquipTool(tool) end
+        local equipDeadline = tick() + 1
+        while tool.Parent ~= char and tick() < equipDeadline do task.wait() end
+        if tool.Parent ~= char then return end
+        local cast = GravityTP.InvokeBlank(hum, "F", true, goal, aim or goal.Position, true)
+        local deadline, settle = tick() + 3, nil
+        while not tool.InFlight.Value and tick() < deadline do
+            if cast.Pending == 0 then
+                settle = settle or tick() + 0.3
+                if tick() > settle then break end
+            end
+            task.wait()
+        end
+        arrived = tool.InFlight.Value
+        deadline = tick() + 3
+        while tool.InFlight.Value and tool.Parent and tick() < deadline do
+            GravityTP.InvokeBlank(hum, "F", hrp.CFrame)
+            task.wait(0.2)
+        end
+    end)
+    _G.FTP2_Transit = nil
+    _G.FTP2_TransitTarget = nil
+    GravityTP.Active = false
+    GravityTP.Last = tick()
+    return arrived
+end
+
+function GravityTP.Ready(dist)
+    return not GravityTP.Active and dist > GravityTP.Min
+        and tick() - GravityTP.Last >= GravityTP.Cooldown and GravityTP.Tool() ~= nil
+end
+
+function GravityTP.Step(fruitHandle)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or not fruitHandle or not fruitHandle.Parent then return end
+    local aim = fruitHandle.Position
+    if not GravityTP.Teleport(hrp.CFrame.Rotation + aim + Vector3.new(0, 3, 0), aim) then
+        GravityTP.Last = tick() - GravityTP.Cooldown + 1.5
+    end
+end
+
+function GravityTP.ReleaseStray()
+    local char = LocalPlayer.Character
+    local tool = GravityTP.FindTool()
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if tool and hrp and hum and tool.Parent == char and tool.InFlight.Value
+        and tick() - GravityTP.Last > 1.5 then
+        GravityTP.InvokeBlank(hum, "F", hrp.CFrame)
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.2)
+        if _G.Tweenfruit and not GravityTP.Active then
+            pcall(GravityTP.ReleaseStray)
+        end
+    end
+end)
+
 task.spawn(function()
     local jumpTimer = 0
 
@@ -1361,6 +1471,8 @@ task.spawn(function()
             return
         end
 
+        if GravityTP.Active then return end
+
         local char = LocalPlayer.Character
         if not char then return end
 
@@ -1373,10 +1485,15 @@ task.spawn(function()
             _G.ForceHopTriggered = false
             _G.IsMovingToFruit = true
 
-            enterFlyMode(char)
-
             local hrp = char:FindFirstChild("HumanoidRootPart")
             local dist = hrp and (hrp.Position - fruitHandle.Position).Magnitude or math.huge
+
+            if hrp and GravityTP.Ready(dist) then
+                task.spawn(pcall, GravityTP.Step, fruitHandle)
+                return
+            end
+
+            enterFlyMode(char)
 
             if dist <= 8 then
                 if hrp then

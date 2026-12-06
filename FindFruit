@@ -1070,11 +1070,64 @@ local function GetWorldFruitRarity(v)
     return nil
 end
 
+local StoredFruits = { At = 0, Counts = {}, Cap = 1 }
+
+function StoredFruits.Refresh()
+    if tick() - StoredFruits.At < 2 then return end
+    StoredFruits.At = tick()
+    pcall(function()
+        if not StoredFruits.Svc then
+            local svcMod = ReplicatedStorage:FindFirstChild("ItemReplicationService")
+            local itemConfig = ReplicatedStorage:FindFirstChild("ItemConfig")
+            local storage = itemConfig and itemConfig:FindFirstChild("Storage")
+            if not svcMod or not svcMod:FindFirstChild("KEYS") or not storage then return end
+            StoredFruits.Keys = require(svcMod.KEYS)
+            StoredFruits.Match = require(storage).match
+            StoredFruits.Svc = require(svcMod)
+        end
+        local counts = {}
+        for _, v in next, StoredFruits.Svc:GetItems(StoredFruits.Keys.QUANTITY) do
+            local ok, r = pcall(StoredFruits.Match, v.ItemId)
+            local it = nil
+            if ok and type(r) == "table" then
+                if type(r._ok) == "table" then
+                    it = r._ok
+                else
+                    local ok2, val = pcall(function() return r:unwrap() end)
+                    if ok2 and type(val) == "table" then it = val end
+                end
+            end
+            if it and it.Display and it.Display.Category == "Blox Fruit" then
+                local key = tostring(it.Index and it.Index.StorageKey or "")
+                local short = key:match("^(.-)%-") or tostring(it.Display.Name or "")
+                if key == "T-Rex-T-Rex" then short = "T-Rex" end
+                short = short:gsub("%s*%b()$", ""):lower()
+                if short ~= "" then
+                    counts[short] = (counts[short] or 0) + (tonumber(v.Value) or 0)
+                end
+            end
+        end
+        StoredFruits.Counts = counts
+        local data = LocalPlayer:FindFirstChild("Data")
+        local cap = data and data:FindFirstChild("FruitCap")
+        StoredFruits.Cap = tonumber(cap and cap.Value) or 1
+    end)
+end
+
+function StoredFruits.IsFull(v)
+    local data = EspIdentifyFruit(v)
+    if not data or not data.Name then return false end
+    StoredFruits.Refresh()
+    local short = data.Name:gsub(" Fruit$", ""):lower()
+    return (StoredFruits.Counts[short] or 0) >= StoredFruits.Cap
+end
+
 local function IsFruitPickable(v)
     if not string.find(v.Name, "Fruit") then return false end
     local handle = v:FindFirstChild("Handle")
     if not handle then return false end
     if handle.Position.Y < 0 then return false end
+    if StoredFruits.IsFull(v) then return false end
 
     local set = {}
     for _, r in ipairs(_G.PickupRarities or {}) do

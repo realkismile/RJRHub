@@ -1,0 +1,33 @@
+script_key = "YOUR_KEY_HERE"
+
+-- Save the key before loading (same as RJR Loader ApplyKey), so auto execute after a server hop can find it
+do
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+
+    local function Trim(s)
+        if type(s) ~= "string" then return "" end
+        return (s:match("^%s*(.-)%s*$"))
+    end
+
+    local function WriteFile(path, text)
+        if type(writefile) ~= "function" then return end
+        pcall(function()
+            local dir = path:match("^(.*)/[^/]*$")
+            if dir and type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(dir) then
+                makefolder(dir)
+            end
+            writefile(path, text)
+        end)
+    end
+
+    local key = Trim(script_key)
+    if key ~= "" and key ~= "YOUR_KEY_HERE" then
+        env.script_key = key
+        env.Key = key
+        _G.script_key = key
+        script_key = key
+        WriteFile("RJR_HUB/script_key.txt", key)
+    end
+end
+
+loadstring(game:HttpGet("https://api.luarmor.net/files/v4/loaders/2d13a87a8888ac891be16a39e6964a85.lua"))()

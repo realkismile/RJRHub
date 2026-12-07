@@ -8,6 +8,7 @@ local GET_KEY_URL = "https://ads.luarmor.net/get_key?for=RJRHub-zqOcrASVbolG"
 local CONFIG_DIR = "RJR_HUB"
 local KEY_FILE = CONFIG_DIR .. "/script_key.txt"
 local LAST_FILE = CONFIG_DIR .. "/loader_last.txt"
+local LANG_FILE = CONFIG_DIR .. "/language.txt"
 
 local LRM_LIBRARY_URL = "https://sdkapi-public.luarmor.net/library.lua"
 
@@ -85,6 +86,151 @@ local function ApplyKey(key)
 	WriteFile(KEY_FILE, key)
 end
 
+local LANG_OPTIONS = {
+	{ Code = "", Label = "Auto" },
+	{ Code = "en", Label = "English" },
+	{ Code = "zh", Label = "中文" },
+	{ Code = "es", Label = "Español" },
+	{ Code = "th", Label = "ไทย" },
+	{ Code = "vi", Label = "Tiếng Việt" },
+}
+
+local language = type(env.RJR_Language) == "string" and env.RJR_Language or ReadFile(LANG_FILE) or ""
+env.RJR_Language = language ~= "" and language or nil
+
+local ZH = {
+	["Auto"] = "默认",
+	["Leveling & all-in-one"] = "练级与全功能",
+	["Auto dungeon"] = "自动地牢",
+	["Kaitun to level 3000"] = "开荒到 3000 级",
+	["Kaitun V4 team farm"] = "V4 三人队伍挂机",
+	["Kaitun to Godhuman"] = "开荒到神人拳",
+	["Server hop boss hunt"] = "换服打 Boss",
+	["Select script"] = "选择脚本",
+	["Language"] = "语言",
+	["Key"] = "卡密",
+	["Paste your key here"] = "在这里粘贴卡密",
+	["Get key"] = "获取卡密",
+	["Copied"] = "已复制",
+	["Join our Discord"] = "加入 Discord",
+	["Link copied"] = "链接已复制",
+	["Launch"] = "启动",
+	["Launch anyway"] = "仍然启动",
+	["Launching…"] = "启动中…",
+	["Checking key…"] = "检查中…",
+	["Checking your key…"] = "正在检查卡密…",
+	["Your key is saved for server hops"] = "卡密会保存，换服后无需重填",
+	["Key link copied, open it in your browser"] = "卡密链接已复制，请在浏览器打开",
+	["Clipboard not supported, link pasted into the box"] = "不支持剪贴板，链接已填入输入框",
+	["Discord link copied, paste it in your browser"] = "Discord 链接已复制，请粘贴到浏览器",
+	["Enter your key first"] = "请先填写卡密",
+	["Select a script first"] = "请先选择脚本",
+	["Key valid, %s"] = "卡密有效，%s",
+	["lifetime key"] = "永久卡密",
+	["expires soon"] = "即将过期",
+	["expires in %dd %dh"] = "剩余 %d 天 %d 小时",
+	["expires in %dh %dm"] = "剩余 %d 小时 %d 分",
+	["expires in %dm"] = "剩余 %d 分钟",
+	["Key server timed out. Click again to launch anyway"] = "卡密服务器超时，再点一次仍然启动",
+	["Could not reach the key server. Click again to launch anyway"] = "连不上卡密服务器，再点一次仍然启动",
+	["Key check failed: %s"] = "卡密检查失败: %s",
+	["Key expired. Click Get key for a new one"] = "卡密已过期，点「获取卡密」换一个",
+	["This key is blacklisted. Contact us on Discord"] = "该卡密已被拉黑，请到 Discord 联系我们",
+	["Key is locked to another device. Reset HWID (Get key page or Discord bot)"] = "卡密已绑定其他设备，请重置 HWID（获取卡密页面或 Discord 机器人）",
+	["Key does not exist. Check it or get a new one"] = "卡密不存在，请检查或重新获取",
+	["Invalid key format. Paste the full 32-character key"] = "卡密格式错误，请粘贴完整的 32 位卡密",
+	["This script is unavailable right now. Report it on Discord"] = "该脚本暂时不可用，请到 Discord 反馈",
+	["Your executor is not supported by the key system"] = "卡密系统不支持你的执行器",
+	["Key check blocked by security. Try again"] = "卡密检查被安全机制拦截，请重试",
+	["Your system clock is wrong. Sync it and try again"] = "系统时间不准，请同步后重试",
+	["Key server error. Try again or launch anyway"] = "卡密服务器出错，请重试或仍然启动",
+	["Failed to load %s. Re-run the loader."] = "%s 加载失败，请重新执行加载器",
+}
+
+local XL = {
+	["Auto"] = { "Auto", "อัตโนมัติ", "Mặc định" },
+	["Leveling & all-in-one"] = { "Subir nivel y todo en uno", "ฟาร์มเลเวลและครบทุกฟังก์ชัน", "Cày cấp và đa năng" },
+	["Auto dungeon"] = { "Mazmorra automática", "ดันเจี้ยนอัตโนมัติ", "Tự động phó bản" },
+	["Kaitun to level 3000"] = { "Kaitun hasta nivel 3000", "ไคตุนถึงเลเวล 3000", "Kaitun đến cấp 3000" },
+	["Kaitun V4 team farm"] = { "Farm V4 en equipo", "ฟาร์ม V4 แบบทีม", "Farm V4 theo đội" },
+	["Kaitun to Godhuman"] = { "Kaitun hasta Godhuman", "ไคตุนจนได้ Godhuman", "Kaitun đến Godhuman" },
+	["Server hop boss hunt"] = { "Cambiar de servidor para cazar jefes", "ย้ายเซิร์ฟล่าบอส", "Đổi máy chủ săn boss" },
+	["Select script"] = { "Elige un script", "เลือกสคริปต์", "Chọn script" },
+	["Language"] = { "Idioma", "ภาษา", "Ngôn ngữ" },
+	["Key"] = { "Clave", "คีย์", "Key" },
+	["Paste your key here"] = { "Pega tu clave aquí", "วางคีย์ของคุณที่นี่", "Dán key của bạn vào đây" },
+	["Get key"] = { "Obtener", "รับคีย์", "Lấy key" },
+	["Copied"] = { "Copiado", "คัดลอกแล้ว", "Đã chép" },
+	["Join our Discord"] = { "Únete a nuestro Discord", "เข้าร่วม Discord ของเรา", "Tham gia Discord" },
+	["Link copied"] = { "Enlace copiado", "คัดลอกลิงก์แล้ว", "Đã sao chép liên kết" },
+	["Launch"] = { "Iniciar", "เริ่ม", "Khởi chạy" },
+	["Launch anyway"] = { "Iniciar de todos modos", "เริ่มต่อไป", "Vẫn khởi chạy" },
+	["Launching…"] = { "Iniciando…", "กำลังเริ่ม…", "Đang khởi chạy…" },
+	["Checking key…"] = { "Comprobando…", "กำลังตรวจ…", "Đang kiểm tra…" },
+	["Checking your key…"] = { "Comprobando tu clave…", "กำลังตรวจสอบคีย์ของคุณ…", "Đang kiểm tra key của bạn…" },
+	["Your key is saved for server hops"] = { "Tu clave se guarda al cambiar de servidor", "คีย์จะถูกบันทึกไว้ใช้ตอนย้ายเซิร์ฟ", "Key được lưu để dùng khi đổi máy chủ" },
+	["Key link copied, open it in your browser"] = { "Enlace copiado, ábrelo en tu navegador", "คัดลอกลิงก์คีย์แล้ว เปิดในเบราว์เซอร์", "Đã chép liên kết, hãy mở bằng trình duyệt" },
+	["Clipboard not supported, link pasted into the box"] = { "Sin portapapeles, el enlace está en la casilla", "ไม่รองรับคลิปบอร์ด ลิงก์ถูกใส่ในช่องแล้ว", "Không hỗ trợ clipboard, liên kết đã dán vào ô" },
+	["Discord link copied, paste it in your browser"] = { "Enlace de Discord copiado, pégalo en tu navegador", "คัดลอกลิงก์ Discord แล้ว วางในเบราว์เซอร์", "Đã chép liên kết Discord, dán vào trình duyệt" },
+	["Enter your key first"] = { "Primero introduce tu clave", "กรุณาใส่คีย์ก่อน", "Hãy nhập key trước" },
+	["Select a script first"] = { "Primero elige un script", "กรุณาเลือกสคริปต์ก่อน", "Hãy chọn script trước" },
+	["Key valid, %s"] = { "Clave válida, %s", "คีย์ใช้ได้ %s", "Key hợp lệ, %s" },
+	["lifetime key"] = { "clave de por vida", "คีย์ถาวร", "key vĩnh viễn" },
+	["expires soon"] = { "caduca pronto", "ใกล้หมดอายุ", "sắp hết hạn" },
+	["expires in %dd %dh"] = { "caduca en %dd %dh", "หมดอายุใน %d วัน %d ชม.", "còn %d ngày %d giờ" },
+	["expires in %dh %dm"] = { "caduca en %dh %dm", "หมดอายุใน %d ชม. %d นาที", "còn %d giờ %d phút" },
+	["expires in %dm"] = { "caduca en %dm", "หมดอายุใน %d นาที", "còn %d phút" },
+	["Key server timed out. Click again to launch anyway"] = { "El servidor de claves no responde. Pulsa otra vez para iniciar", "เซิร์ฟเวอร์คีย์หมดเวลา กดอีกครั้งเพื่อเริ่มต่อ", "Máy chủ key quá hạn. Bấm lại để vẫn khởi chạy" },
+	["Could not reach the key server. Click again to launch anyway"] = { "No se pudo conectar. Pulsa otra vez para iniciar", "ติดต่อเซิร์ฟเวอร์คีย์ไม่ได้ กดอีกครั้งเพื่อเริ่มต่อ", "Không kết nối được máy chủ key. Bấm lại để vẫn chạy" },
+	["Key check failed: %s"] = { "Error al comprobar la clave: %s", "ตรวจสอบคีย์ไม่สำเร็จ: %s", "Kiểm tra key thất bại: %s" },
+	["Key expired. Click Get key for a new one"] = { "Clave caducada. Pulsa Obtener para otra", "คีย์หมดอายุ กดรับคีย์เพื่อรับใหม่", "Key hết hạn. Bấm Lấy key để nhận key mới" },
+	["This key is blacklisted. Contact us on Discord"] = { "Clave bloqueada. Contáctanos en Discord", "คีย์นี้ถูกแบน ติดต่อเราใน Discord", "Key bị cấm. Liên hệ chúng tôi trên Discord" },
+	["Key is locked to another device. Reset HWID (Get key page or Discord bot)"] = { "Clave ligada a otro equipo. Reinicia el HWID (web o bot de Discord)", "คีย์ผูกกับเครื่องอื่น รีเซ็ต HWID (หน้ารับคีย์หรือบอท Discord)", "Key đã gắn máy khác. Reset HWID (trang lấy key hoặc bot Discord)" },
+	["Key does not exist. Check it or get a new one"] = { "La clave no existe. Revísala u obtén otra", "ไม่มีคีย์นี้ ตรวจสอบหรือรับใหม่", "Key không tồn tại. Kiểm tra lại hoặc lấy key mới" },
+	["Invalid key format. Paste the full 32-character key"] = { "Formato inválido. Pega la clave completa de 32 caracteres", "รูปแบบคีย์ผิด วางคีย์ให้ครบ 32 ตัว", "Sai định dạng. Dán đủ key 32 ký tự" },
+	["This script is unavailable right now. Report it on Discord"] = { "Script no disponible ahora. Avísanos en Discord", "สคริปต์นี้ใช้ไม่ได้ชั่วคราว แจ้งใน Discord", "Script tạm thời không dùng được. Báo trên Discord" },
+	["Your executor is not supported by the key system"] = { "El sistema de claves no admite tu ejecutor", "ระบบคีย์ไม่รองรับตัวรันของคุณ", "Hệ thống key không hỗ trợ executor của bạn" },
+	["Key check blocked by security. Try again"] = { "Comprobación bloqueada por seguridad. Reintenta", "การตรวจคีย์ถูกบล็อกเพื่อความปลอดภัย ลองใหม่", "Bị chặn vì bảo mật. Hãy thử lại" },
+	["Your system clock is wrong. Sync it and try again"] = { "El reloj del sistema está mal. Sincronízalo y reintenta", "เวลาเครื่องไม่ตรง ซิงค์แล้วลองใหม่", "Đồng hồ máy sai. Đồng bộ rồi thử lại" },
+	["Key server error. Try again or launch anyway"] = { "Error del servidor de claves. Reintenta o inicia igualmente", "เซิร์ฟเวอร์คีย์ผิดพลาด ลองใหม่หรือเริ่มต่อ", "Lỗi máy chủ key. Thử lại hoặc vẫn khởi chạy" },
+	["Failed to load %s. Re-run the loader."] = { "No se pudo cargar %s. Ejecuta el cargador otra vez.", "โหลด %s ไม่สำเร็จ รันตัวโหลดอีกครั้ง", "Không tải được %s. Hãy chạy lại loader." },
+}
+
+local XL_COLUMN = { es = 1, th = 2, vi = 3 }
+
+local function Tr(text, ...)
+	local out
+	if language == "zh" then
+		out = ZH[text]
+	elseif XL_COLUMN[language] and XL[text] then
+		out = XL[text][XL_COLUMN[language]]
+	end
+	out = out or text
+	if select("#", ...) > 0 then out = out:format(...) end
+	return out
+end
+
+local localized = {}
+local function Render(obj, entry)
+	local args = {}
+	for i, v in ipairs(entry.Args) do
+		args[i] = type(v) == "function" and v() or v
+	end
+	obj[entry.Prop] = Tr(entry.Text, table.unpack(args))
+end
+local function Say(obj, text, ...)
+	local entry = { Prop = "Text", Text = text, Args = { ... } }
+	localized[obj] = entry
+	Render(obj, entry)
+end
+
+local function SetLanguage(code)
+	language = code
+	env.RJR_Language = code ~= "" and code or nil
+	WriteFile(LANG_FILE, code)
+	for obj, entry in pairs(localized) do Render(obj, entry) end
+end
+
 local function ScriptIdOf(s)
 	return s.Url:match("/loaders/(%x+)%.lua") or ""
 end
@@ -131,13 +277,13 @@ local KEY_ERRORS = {
 
 local function FormatExpire(ts)
 	ts = tonumber(ts)
-	if not ts or ts <= 0 then return "lifetime key" end
+	if not ts or ts <= 0 then return Tr("lifetime key") end
 	local left = ts - os.time()
-	if left <= 0 then return "expires soon" end
+	if left <= 0 then return Tr("expires soon") end
 	local d, h, m = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.floor(left % 3600 / 60)
-	if d > 0 then return ("expires in %dd %dh"):format(d, h) end
-	if h > 0 then return ("expires in %dh %dm"):format(h, m) end
-	return ("expires in %dm"):format(math.max(m, 1))
+	if d > 0 then return Tr("expires in %dd %dh", d, h) end
+	if h > 0 then return Tr("expires in %dh %dm", h, m) end
+	return Tr("expires in %dm", math.max(m, 1))
 end
 
 local validCache = {}
@@ -314,7 +460,9 @@ local LIST_LABEL_Y = PAD + BANNER_H + 16
 local LIST_Y = LIST_LABEL_Y + 22
 local ROW_H, ROW_GAP = 46, 4
 local LIST_H = #SCRIPTS * ROW_H + (#SCRIPTS - 1) * ROW_GAP
-local KEY_Y = LIST_Y + LIST_H + 16
+local LANG_Y = LIST_Y + LIST_H + 12
+local LANG_H = 60
+local KEY_Y = LANG_Y + 18 + LANG_H + 14
 local DISCORD_Y = KEY_Y + 22 + 40 + 10
 local STATUS_Y = DISCORD_Y + 38 + 8
 local RUN_Y = STATUS_Y + 38
@@ -447,15 +595,16 @@ do
 end
 
 local function SectionLabel(text, y)
-	return Text({
+	local label = Text({
 		Size = UDim2.fromOffset(200, 14),
 		Position = UDim2.fromOffset(PAD + 4, y),
-		Text = text,
 		Weight = "SemiBold",
 		TextSize = 12,
 		TextColor3 = C.Dim,
 		Parent = panel,
 	})
+	Say(label, text)
+	return label
 end
 
 SectionLabel("Select script", LIST_LABEL_Y)
@@ -510,15 +659,14 @@ for i, s in ipairs(SCRIPTS) do
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = btn,
 	})
-	Text({
+	Say(Text({
 		Size = UDim2.new(1, -50, 0, 14),
 		Position = UDim2.fromOffset(14, 25),
-		Text = s.Desc,
 		TextSize = 12,
 		TextColor3 = C.Sub,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = btn,
-	})
+	}), s.Desc)
 	local dot = New("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(3, 3),
@@ -541,6 +689,59 @@ for i, s in ipairs(SCRIPTS) do
 	end)
 end
 
+do
+	SectionLabel("Language", LANG_Y)
+
+	local track = New("Frame", {
+		Size = UDim2.new(1, -PAD * 2, 0, LANG_H),
+		Position = UDim2.fromOffset(PAD, LANG_Y + 18),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.55,
+		Parent = panel,
+	}, { Corner(10) })
+
+	local segments = {}
+	local function PaintSegments(t)
+		for code, seg in pairs(segments) do
+			local on = code == language
+			Set(seg.Btn, t, { BackgroundTransparency = on and 0.86 or 1 })
+			Set(seg.Label, t, { TextColor3 = on and WHITE or C.Sub })
+		end
+	end
+
+	for i, option in ipairs(LANG_OPTIONS) do
+		local column, line = (i - 1) % 3, math.floor((i - 1) / 3)
+		local btn = New("TextButton", {
+			Size = UDim2.new(1 / 3, -4, 0.5, -4),
+			Position = UDim2.new(column / 3, 3 - column, line * 0.5, 3 - line * 2),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			Parent = track,
+		}, { Corner(8) })
+		local text = Text({
+			Size = UDim2.fromScale(1, 1),
+			Weight = "SemiBold",
+			TextSize = 13,
+			TextColor3 = C.Sub,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Parent = btn,
+		})
+		if option.Code == "" then
+			Say(text, option.Label)
+		else
+			text.Text = option.Label
+		end
+		segments[option.Code] = { Btn = btn, Label = text }
+		btn.MouseButton1Click:Connect(function()
+			SetLanguage(option.Code)
+			PaintSegments(0.18)
+		end)
+	end
+	PaintSegments(0)
+end
+
 SectionLabel("Key", KEY_Y)
 
 local keyField = New("Frame", {
@@ -558,7 +759,6 @@ local keyBox = New("TextBox", {
 	Position = UDim2.fromOffset(14, 0),
 	BackgroundTransparency = 1,
 	Text = LoadSavedKey(),
-	PlaceholderText = "Paste your key here",
 	PlaceholderColor3 = C.Dim,
 	Font = Enum.Font.GothamMedium,
 	TextSize = 14,
@@ -569,6 +769,8 @@ local keyBox = New("TextBox", {
 	Parent = keyField,
 })
 if FONT.Medium then keyBox.FontFace = FONT.Medium end
+localized[keyBox] = { Prop = "PlaceholderText", Text = "Paste your key here", Args = {} }
+Render(keyBox, localized[keyBox])
 keyBox.Focused:Connect(function()
 	Tween(keyStroke, 0.2, { Transparency = 0.65 })
 end)
@@ -588,12 +790,12 @@ local getKeyBtn = New("TextButton", {
 }, { Corner(8) })
 local getKeyText = Text({
 	Size = UDim2.fromScale(1, 1),
-	Text = "Get key",
 	Weight = "SemiBold",
 	TextSize = 13,
 	TextXAlignment = Enum.TextXAlignment.Center,
 	Parent = getKeyBtn,
 })
+Say(getKeyText, "Get key")
 getKeyBtn.MouseEnter:Connect(function() Tween(getKeyBtn, 0.15, { BackgroundTransparency = 0.85 }) end)
 getKeyBtn.MouseLeave:Connect(function() Tween(getKeyBtn, 0.15, { BackgroundTransparency = 0.92 }) end)
 
@@ -629,13 +831,13 @@ end
 local discordText = Text({
 	Size = UDim2.fromOffset(0, 20),
 	AutomaticSize = Enum.AutomaticSize.X,
-	Text = "Join our Discord",
 	Weight = "SemiBold",
 	TextSize = 14,
 	TextColor3 = WHITE,
 	LayoutOrder = 2,
 	Parent = discordBtn,
 })
+Say(discordText, "Join our Discord")
 local discordScale = New("UIScale", { Parent = discordBtn })
 discordBtn.MouseEnter:Connect(function() Tween(discordBtn, 0.15, { BackgroundColor3 = DISCORD_HOVER }) end)
 discordBtn.MouseLeave:Connect(function()
@@ -667,13 +869,13 @@ local runBtn = New("TextButton", {
 }, { Corner(11) })
 local runText = Text({
 	Size = UDim2.fromScale(1, 1),
-	Text = "Launch",
 	Weight = "Bold",
 	TextSize = 16,
 	TextColor3 = C.Ink,
 	TextXAlignment = Enum.TextXAlignment.Center,
 	Parent = runBtn,
 })
+Say(runText, "Launch")
 local runScale = New("UIScale", { Parent = runBtn })
 runBtn.MouseEnter:Connect(function() Tween(runBtn, 0.15, { BackgroundColor3 = WHITE }) end)
 runBtn.MouseLeave:Connect(function()
@@ -683,15 +885,14 @@ end)
 runBtn.MouseButton1Down:Connect(function() Tween(runScale, 0.1, { Scale = 0.97 }) end)
 runBtn.MouseButton1Up:Connect(function() Tween(runScale, 0.2, { Scale = 1 }) end)
 
-Text({
+Say(Text({
 	Size = UDim2.new(1, -PAD * 2, 0, 14),
 	Position = UDim2.new(0, PAD, 1, -24),
-	Text = "Your key is saved for server hops",
 	TextSize = 12,
 	TextColor3 = C.Dim,
 	TextXAlignment = Enum.TextXAlignment.Center,
 	Parent = panel,
-})
+}), "Your key is saved for server hops")
 
 local bannerHandle
 if RJRBanner then
@@ -736,13 +937,14 @@ local function FadeOut(t)
 end
 
 local statusToken = 0
-local function SetStatus(text, color)
+local function SetStatus(text, color, ...)
 	statusToken = statusToken + 1
 	local my = statusToken
+	local args = { ... }
 	Tween(status, 0.12, { TextTransparency = 1 })
 	task.delay(0.12, function()
 		if my ~= statusToken then return end
-		status.Text = text
+		Say(status, text, table.unpack(args))
 		status.TextColor3 = color or C.Sub
 		Tween(status, 0.25, { TextTransparency = 0 })
 	end)
@@ -775,12 +977,12 @@ end
 getKeyBtn.MouseButton1Click:Connect(function()
 	local copy = setclipboard or toclipboard or set_clipboard or (Clipboard and Clipboard.set)
 	if copy and pcall(copy, GET_KEY_URL) then
-		getKeyText.Text = "Copied"
+		Say(getKeyText, "Copied")
 		Tween(getKeyText, 0.2, { TextColor3 = C.Good })
 		SetStatus("Key link copied, open it in your browser", C.Good)
 		task.delay(1.8, function()
 			if not alive then return end
-			getKeyText.Text = "Get key"
+			Say(getKeyText, "Get key")
 			Tween(getKeyText, 0.2, { TextColor3 = C.Text })
 		end)
 	else
@@ -792,10 +994,10 @@ end)
 discordBtn.MouseButton1Click:Connect(function()
 	local copy = setclipboard or toclipboard or set_clipboard or (Clipboard and Clipboard.set)
 	if copy and pcall(copy, DISCORD_URL) then
-		discordText.Text = "Link copied"
+		Say(discordText, "Link copied")
 		SetStatus("Discord link copied, paste it in your browser", C.Good)
 		task.delay(1.8, function()
-			if alive then discordText.Text = "Join our Discord" end
+			if alive then Say(discordText, "Join our Discord") end
 		end)
 	else
 		SetStatus(DISCORD_URL, C.Sub)
@@ -807,8 +1009,8 @@ closeBtn.MouseButton1Click:Connect(function() Close() end)
 local running = false
 local forceKey
 
-local function KeyError(text)
-	SetStatus(text, C.Bad)
+local function KeyError(text, ...)
+	SetStatus(text, C.Bad, ...)
 	Tween(keyStroke, 0.2, { Color = C.Bad, Transparency = 0.2 })
 	task.delay(1.2, function() if alive then Tween(keyStroke, 0.4, { Color = WHITE, Transparency = 0.9 }) end end)
 	task.spawn(Shake)
@@ -817,7 +1019,7 @@ end
 local function StartScript(target, key)
 	ApplyKey(key)
 	WriteFile(LAST_FILE, target.Id)
-	runText.Text = "Launching…"
+	Say(runText, "Launching…")
 	Close()
 
 	task.spawn(function()
@@ -829,7 +1031,7 @@ local function StartScript(target, key)
 			pcall(function()
 				game:GetService("StarterGui"):SetCore("SendNotification", {
 					Title = "RJR Hub",
-					Text = "Failed to load " .. target.Name .. ". Re-run the loader.",
+					Text = Tr("Failed to load %s. Re-run the loader.", target.Name),
 					Duration = 6,
 				})
 			end)
@@ -863,7 +1065,7 @@ local function Launch()
 	end
 
 	running = true
-	runText.Text = "Checking key…"
+	Say(runText, "Checking key…")
 	SetStatus("Checking your key…", C.Sub)
 	task.spawn(function()
 		local st, err = CheckKey(key, ScriptIdOf(target))
@@ -872,35 +1074,35 @@ local function Launch()
 
 		if st and st.code == "KEY_VALID" then
 			local info = type(st.data) == "table" and st.data or {}
-			SetStatus("Key valid, " .. FormatExpire(info.auth_expire), C.Good)
-			runText.Text = "Launching…"
+			SetStatus("Key valid, %s", C.Good, function() return FormatExpire(info.auth_expire) end)
+			Say(runText, "Launching…")
 			task.wait(0.7)
 			if alive then StartScript(target, key) end
 			return
 		end
 
-		runText.Text = "Launch"
+		Say(runText, "Launch")
 		local def = st and KEY_ERRORS[st.code]
 		if not st then
 			forceKey = key
-			runText.Text = "Launch anyway"
+			Say(runText, "Launch anyway")
 			KeyError(err == "timeout" and "Key server timed out. Click again to launch anyway"
 				or "Could not reach the key server. Click again to launch anyway")
 		elseif def then
 			if def.Retry then
 				forceKey = key
-				runText.Text = "Launch anyway"
+				Say(runText, "Launch anyway")
 			end
 			KeyError(def.Text)
 		else
-			KeyError("Key check failed: " .. tostring(st.message or st.code))
+			KeyError("Key check failed: %s", tostring(st.message or st.code))
 		end
 	end)
 end
 keyBox:GetPropertyChangedSignal("Text"):Connect(function()
 	if forceKey and Trim(keyBox.Text) ~= forceKey and not running then
 		forceKey = nil
-		runText.Text = "Launch"
+		Say(runText, "Launch")
 	end
 end)
 runBtn.MouseButton1Click:Connect(Launch)

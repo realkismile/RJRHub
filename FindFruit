@@ -1160,7 +1160,15 @@ end
 
 local ServerCore = {}
 
-local ServerHopCache = { List = nil, Fetching = false }
+local ServerHopCache = { List = nil, Fetching = false, TeleportStarted = false }
+
+LocalPlayer.OnTeleport:Connect(function(state)
+    if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
+        ServerHopCache.TeleportStarted = true
+    elseif state == Enum.TeleportState.Failed then
+        pcall(function() game:GetService("GuiService"):ClearError() end)
+    end
+end)
 local HOP_FETCH_TIMEOUT = 20
 local HOP_LIST_WAIT = 25
 local HOP_TELEPORT_WAIT = 3
@@ -1211,6 +1219,29 @@ local function FetchServerList(timeout)
     return servers
 end
 
+function ServerHopCache.FetchPublic()
+    local servers, cursor = {}, ""
+    for _ = 1, 3 do
+        local url = "https://games.roblox.com/v1/games/" .. tostring(PlaceId)
+            .. "/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100"
+            .. (cursor ~= "" and ("&cursor=" .. HttpService:UrlEncode(cursor)) or "")
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if not ok or type(body) ~= "string" then break end
+        local ok2, data = pcall(function() return HttpService:JSONDecode(body) end)
+        if not ok2 or type(data) ~= "table" or type(data.data) ~= "table" then break end
+        for _, sv in ipairs(data.data) do
+            local id = sv.id and tostring(sv.id)
+            local playing, maxPlayers = tonumber(sv.playing) or 0, tonumber(sv.maxPlayers) or 12
+            if id and playing < maxPlayers then
+                servers[id] = { Region = "Unknown", Count = playing, Bounty = 0 }
+            end
+        end
+        cursor = type(data.nextPageCursor) == "string" and data.nextPageCursor or ""
+        if cursor == "" then break end
+    end
+    return servers
+end
+
 local function GetServerList(forceRefresh)
     if forceRefresh then ServerHopCache.List = nil end
     if ServerHopCache.List then return ServerHopCache.List end
@@ -1222,7 +1253,16 @@ local function GetServerList(forceRefresh)
     end
 
     ServerHopCache.Fetching = true
-    local ok, servers = pcall(FetchServerList, HOP_FETCH_TIMEOUT)
+    local ok, servers = false, nil
+    if not ServerHopCache.BrowserEmpty then
+        ok, servers = pcall(FetchServerList, HOP_FETCH_TIMEOUT)
+        if not (ok and type(servers) == "table" and next(servers)) then
+            ServerHopCache.BrowserEmpty = true
+        end
+    end
+    if not (ok and type(servers) == "table" and next(servers)) then
+        ok, servers = pcall(ServerHopCache.FetchPublic)
+    end
     ServerHopCache.Fetching = false
     if ok and type(servers) == "table" and next(servers) then
         ServerHopCache.List = servers
@@ -1253,10 +1293,13 @@ local function DoTeleport(jobId)
 
     local browser = GetServerBrowser()
     if browser then
-        local success = pcall(function()
+        ServerHopCache.TeleportStarted = false
+        task.spawn(pcall, function()
             browser:InvokeServer("teleport", jobId)
         end)
-        if success then return true end
+        local deadline = tick() + 2.5
+        while not ServerHopCache.TeleportStarted and tick() < deadline do task.wait(0.1) end
+        if ServerHopCache.TeleportStarted then return true end
     end
 
     local ok = pcall(function()
@@ -1322,7 +1365,7 @@ function ServerCore:FindAndHop()
                 if targetServerId then
                     DoTeleport(targetServerId)
 
-                    local hopDeadline = os.clock() + HOP_TELEPORT_WAIT
+                    local hopDeadline = os.clock() + (ServerHopCache.TeleportStarted and 15 or HOP_TELEPORT_WAIT)
                     while _G.ServerHopping and game.JobId == startJobId and os.clock() < hopDeadline do
                         task.wait(0.1)
                     end
@@ -1331,6 +1374,8 @@ function ServerCore:FindAndHop()
                         _G.ServerHopping = false
                         return
                     end
+                else
+                    task.wait(5)
                 end
             end)
 

@@ -1,11 +1,21 @@
 if _G.AutoLeviathanFull_Loaded then
     local env = (getgenv and getgenv()) or _G
-    if not env.ForceReload then
-        print("[Auto Leviathan] Ya hay una instancia cargada. Para recargar: ejecuta  getgenv().ForceReload = true  y vuelve a ejecutar el script.")
-        return
+    local oldWin = env.RJR_LeviathanWindow
+    if oldWin then
+        pcall(function()
+            local gui = oldWin.Root
+            while gui and not gui:IsA("ScreenGui") do
+                gui = gui.Parent
+            end
+            if gui then
+                gui:Destroy()
+            end
+        end)
+        env.RJR_LeviathanWindow = nil
     end
     env.ForceReload = false
-    print("[Auto Leviathan] Recarga forzada: la instancia anterior (menu y bucles) puede seguir activa.")
+    _G.AutoLeviathanFull = false
+    print("[Auto Leviathan] Instancia anterior cerrada; recargando el menu (estado restaurado desde la configuracion).")
 end
 _G.AutoLeviathanFull_Loaded = true
 repeat task.wait() until game:IsLoaded() and game:GetService("Players").LocalPlayer
@@ -7576,6 +7586,9 @@ local Window = Fluent:CreateWindow({
     Theme = "Dark",
     MinimizeKey = Enum.KeyCode.G,
 })
+if getgenv then
+    getgenv().RJR_LeviathanWindow = Window
+end
 local InputService = game:GetService("UserInputService")
 local IsMobile = InputService.TouchEnabled and not InputService.KeyboardEnabled
 do
@@ -8018,6 +8031,7 @@ do
         end
     end)
 end
+local UIReady = false
 _G.RJR_AutoFullToggle = {
     Lock = function()
         rjrAutoFullLocked = true
@@ -8074,6 +8088,9 @@ MainSection:AddToggle("solo.seafarm", {
                 pcall(function() ModeDropdown:SetValue(T("mode.captain")) end)
             end
             UpdateModeLocks()
+        end
+        if not State and not UIReady then
+            return
         end
         SaveConfig()
         if State then
@@ -10939,6 +10956,7 @@ UpdateModeLocks()
 RefreshPlayerList()
 Window:SelectTab(1)
 ApplyLanguage()
+UIReady = true
 task.defer(function()
     if _G.AutoLeviathanFull and AutoFullToggle then
         pcall(function()

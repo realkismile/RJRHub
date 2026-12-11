@@ -18,6 +18,26 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local LocalPlayer = Players.LocalPlayer
 local Remote = RS:FindFirstChild("Remotes")
 local CommF = Remote and Remote:FindFirstChild("CommF_")
+task.spawn(function()
+    local lastTry = 0
+    while true do
+        local team = LocalPlayer.Team
+        local onMarines = team ~= nil and team.Name == "Marines"
+        if not onMarines and tick() - lastTry >= 3 then
+            lastTry = tick()
+            pcall(function()
+                local commF = CommF or RS:WaitForChild("Remotes", 5):WaitForChild("CommF_", 5)
+                commF:InvokeServer("SetTeam2", "Marines")
+            end)
+            pcall(function()
+                local minimal = LocalPlayer.PlayerGui:FindFirstChild("Main (minimal)")
+                local btn = minimal and minimal.ChooseTeam.Container.Marines.Frame.TextButton
+                if btn and typeof(firesignal) == "function" then firesignal(btn.Activated) end
+            end)
+        end
+        task.wait(onMarines and 2 or 0.5)
+    end
+end)
 local T, ModeDisplay
 T, ModeDisplay = (function()
     local LANGUAGE_LABELS = { "English", "Español", "中文", "ไทย" }
@@ -285,8 +305,19 @@ T, ModeDisplay = (function()
     local function ModeDisplay()
         return (_G.Mode == "Capitán") and T("mode.captain") or T("mode.follower")
     end
-    _G.RJR_LangFromLoader = (getgenv and NormalizeLanguage(getgenv().language)) ~= nil
-    _G.Language = (getgenv and NormalizeLanguage(getgenv().language))
+    -- loader 的语言选择优先; 本脚本没有越南语, 用英文
+    local env = getgenv and getgenv()
+    local picked = type(env) == "table" and env.RJR_Language
+    if type(picked) ~= "string" then
+        local ok, raw = pcall(function() return readfile("RJR_HUB/language.txt") end)
+        picked = ok and type(raw) == "string" and raw:match("^%s*(%a+)%s*$") or nil
+    end
+    if picked == "vi" then picked = "en" end
+    local fromLoader = NormalizeLanguage(picked)
+    _G.RJR_LoaderLanguage = fromLoader
+    _G.RJR_LangFromLoader = fromLoader ~= nil or (getgenv and NormalizeLanguage(getgenv().language)) ~= nil
+    _G.Language = fromLoader
+        or (getgenv and NormalizeLanguage(getgenv().language))
         or NormalizeLanguage(_G.Language)
         or "English"
     if getgenv then
@@ -715,6 +746,7 @@ local ConfigKeys = {
     "WebhookSendFruit",
     "HuntFightEvents",
     "SoloSeaFarm",
+    "AutoLeviathanFull",
     "SoloSeaBoat",
     "RespawnRebuy",
     "HuntSelectEvents",
@@ -7530,7 +7562,8 @@ local function NormalizeLanguage(value)
     end
     return value
 end
-_G.Language = NormalizeLanguage(_G.Language) or "English"
+_G.Language = (_G.RJR_LangFromLoader and getgenv and NormalizeLanguage(getgenv().language))
+    or NormalizeLanguage(_G.Language) or "English"
 if getgenv and not _G.RJR_LangFromLoader then
     getgenv().language = _G.Language
 end
@@ -8026,6 +8059,7 @@ local AutoFullToggle = MainSection:AddToggle("auto.full", {
             StopTweenAll()
             _G.RJR_ResetMapNoclipState()
             StatusText = T("status.off")
+            SaveConfig()
         end
     end,
 })
@@ -10497,6 +10531,11 @@ do
         if getgenv then
             getgenv().language = normalized
         end
+        if _G.RJR_LoaderLanguage then
+            local code = _G.RJR_LanguageCode()
+            if getgenv then getgenv().RJR_Language = code end
+            pcall(function() writefile("RJR_HUB/language.txt", code) end)
+        end
         pcall(function()
             if LanguageDropdown then
                 LanguageDropdown:SetValue(normalized)
@@ -10553,6 +10592,10 @@ do
             end
         end,
     })
+    -- 自动加载的旧配置可能带着别的语言, 以 loader 的选择为准
+    if _G.RJR_LoaderLanguage then
+        SetLanguage(_G.RJR_LoaderLanguage)
+    end
     local function ConfigToLua(value, indent)
         local kind = type(value)
         if kind == "number" then
@@ -10897,6 +10940,11 @@ RefreshPlayerList()
 Window:SelectTab(1)
 ApplyLanguage()
 task.defer(function()
+    if _G.AutoLeviathanFull and AutoFullToggle then
+        pcall(function()
+            AutoFullToggle:SetValue(true)
+        end)
+    end
     if _G.SoloSeaFarm and _G.RJR_AutoFullToggle and _G.RJR_AutoFullToggle.Lock then
         pcall(function()
             _G.RJR_AutoFullToggle:Lock()
